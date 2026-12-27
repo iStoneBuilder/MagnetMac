@@ -29,9 +29,6 @@ struct ContentView: View {
     @State private var toolbarNotice: String?
 
     // 工具栏按钮可用态（不可用时点击给出提示而非静默禁用）
-    private var canViewFiles: Bool {
-        selection.count == 1 && (selectedUnified.first.map { $0.kindLabel == "BT" } ?? false)
-    }
     private var canResume: Bool { !selection.isEmpty && selectionHas(paused: true) }
     private var canPause: Bool { !selection.isEmpty && selectionHas(paused: false) }
     private var canDelete: Bool { !selection.isEmpty }
@@ -132,17 +129,13 @@ struct ContentView: View {
             .help("按状态筛选任务")
 
             Button {
-                guard canViewFiles else { toolbarNotice = "请先选中单个 BT 任务再查看文件"; return }
-                if selection.count == 1,
-                   case .bt(let torrent)? = selectedUnified.first, torrent.hasMetadata {
-                    contentTorrent = torrent
-                }
+                let dir = coordinator.settings.downloadDirectory
+                if !dir.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
             } label: {
                 Label("查看文件", systemImage: "folder")
             }
             .buttonStyle(ToolbarPressStyle())
-            .opacity(canViewFiles ? 1 : 0.4)
-            .help("查看选中任务内的文件（需在文件面板中定位/打开）")
+            .help("打开默认下载文件夹")
 
             Button {
                 searchRequest = SearchRequest(initialQuery: "")
@@ -325,21 +318,13 @@ struct ContentView: View {
 struct ToolbarPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(configuration.isPressed
-                          ? Color.accentColor.opacity(0.45)
-                          : Color.primary.opacity(0.16))
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(configuration.isPressed ? Color.accentColor.opacity(0.35) : Color.clear)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(
-                        configuration.isPressed ? Color.accentColor : Color.primary.opacity(0.30),
-                        lineWidth: 1)
-            )
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
