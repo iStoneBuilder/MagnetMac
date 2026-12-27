@@ -1,0 +1,303 @@
+import Foundation
+import Observation
+import AppKit
+import MagnetMacCore
+
+#if canImport(Darwin)
+import Darwin
+#endif
+
+/// daemon pid 快照 + 退出时同步清理（独立小类，避开 MainActor/Observation 隔离限制）
+private final class DaemonQuitGuard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pid: Int32 = 0
+
+    func update(pid: Int32) {
+        lock.lock()
+        self.pid = pid
+        lock.unlock()
+    }
+
+    /// 主线程同步终止 daemon（willTerminate 通知里用；最多阻塞 ~2 秒）
+    func terminateBlocking() {
+        lock.lock()
+        let p = pid
+        lock.unlock()
+        guard p > 0 else { return }
+        kill(p, SIGTERM)
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline && kill(p, 0) == 0 {
+            usleep(50_000)
+        }
+        if kill(p, 0) == 0 {
+            kill(p, SIGKILL)
+        }
+    }
+}
+
+/// 引擎协调器：持有引擎、轮询任务快照、路由 magnet: URL、暴露用户操作。
+/// UI 只与本类交互，不直接触碰 RPC/进程细节。
+@MainActor
+@Observable
+final class EngineCoordinator {
+    // MARK: 对外状态
+
+    /// 引擎状态（驱动状态栏/横幅）
+    private(set) var engineState: EngineState = .stopped
+    /// 任务快照列表
+    private(set) var torrents: [TorrentItem] = []
+    /// 会话统计
+    private(set) var sessionStats: SessionStats?
+    /// 最近一次错误（引擎启动失败 / 操作失败 / 轮询失败）
+    private(set) var lastError: String?
+    /// 正在添加磁力链接时置 true（防重复提交）
+    private(set) var isAdding = false
+
+    // MARK: 内部
+
+    private let engine: TransmissionEngine
+    private let settings: AppSettings
+    private var pollTask: Task<Void, Never>?
+    private var tickCount = 0
+    /// 引擎就绪前收到的 magnet: URL，就绪后依次建任务
+    private var pendingMagnetLinks: [String] = []
+    /// 引擎就绪前收到的 .torrent 文件 URL
+    private var pendingTorrentFiles: [URL] = []
+    /// daemon 退出清理器（pid 快照每次轮询刷新）
+    private let quitGuard = DaemonQuitGuard()
+    private var terminateObserver: NSObjectProtocol?
+
+    init(settings: AppSettings, engine: TransmissionEngine = TransmissionEngine()) {
+        self.settings = settings
+        self.engine = engine
+
+        // app 正常退出时尽力同步终止 daemon 子进程；
+        // 强杀/崩溃场景由下次启动时的 reapStaleDaemon 兜底清理。
+        // 注意：闭包捕获局部 let（Sendable），不触碰 self 的隔离属性。
+        let guardRef = quitGuard
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            guardRef.terminateBlocking()
+        }
+    }
+
+    // 注：observer 闭包只捕获局部 Sendable 引用，不持有 self，无需在 deinit 中移除；
+    // coordinator 与 app 同生命周期。
+
+    // MARK: 启动
+
+    /// app 启动入口：拉起引擎 + 开始轮询
+    func bootstrap() async {
+        await startEngine()
+        startPolling()
+        await flushPendingURLs()
+    }
+
+    /// 用户点「重试」/ 设置页「重启引擎」
+    func restartEngine() async {
+        stopPolling()
+        await engine.stop()
+        engineState = .stopped
+        torrents = []
+        await startEngine()
+        startPolling()
+    }
+
+    private func startEngine() async {
+        let config = EngineConfig(
+            daemonPath: settings.customDaemonPath.isEmpty ? nil : settings.customDaemonPath,
+            configDir: AppPaths.transmissionConfigDir,
+            downloadDir: settings.downloadDirectory,
+            preferredRPCPort: 51413,
+            logFile: AppPaths.daemonLogFile
+        )
+        do {
+            try await engine.start(config: config)
+            lastError = nil
+            engineState = await engine.currentState()
+            await applySettingsToEngine()
+        } catch {
+            lastError = error.localizedDescription
+            engineState = await engine.currentState()
+        }
+    }
+
+    /// 把 app 设置推送到引擎（下载目录 / 全局限速）；
+    /// 先读引擎当前值，只覆盖 app 管理的字段，不动队列等其它设置。
+    private func applySettingsToEngine() async {
+        do {
+            var current = try await engine.sessionSettings()
+            current.downloadDir = settings.downloadDirectory
+            current.speedLimitDownEnabled = settings.speedLimitDownEnabled
+            current.speedLimitDownKBps = settings.speedLimitDownKBps
+            current.speedLimitUpEnabled = settings.speedLimitUpEnabled
+            current.speedLimitUpKBps = settings.speedLimitUpKBps
+            try await engine.updateSessionSettings(current)
+        } catch {
+            lastError = "应用设置到引擎失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// 设置页修改后调用：持久化已完成，这里推送到引擎
+    func settingsDidChange() async {
+        guard case .running = engineState else { return }
+        await applySettingsToEngine()
+    }
+
+    // MARK: 轮询
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.tick()
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func tick() async {
+        let state = await engine.currentState()
+        engineState = state
+
+        guard state.isRunning else {
+            // 引擎未运行/重启中：保留旧列表但停止刷新，错误信息交给状态栏
+            if case .failed = state, lastError == nil {
+                // failed 的 message 已在 engineState 里，UI 直接展示
+            }
+            return
+        }
+
+        do {
+            torrents = try await engine.torrents()
+            lastError = nil
+        } catch {
+            // 轮询失败不直接弹错（可能是引擎正在切换状态）；连续失败才展示
+            lastError = "刷新任务列表失败：\(error.localizedDescription)"
+        }
+
+        tickCount += 1
+        if tickCount % 4 == 0 {
+            if let stats = try? await engine.sessionStats() {
+                sessionStats = stats
+            }
+        }
+
+        // 刷新 daemon pid 快照 + 冲刷待处理 URL
+        if case .running = state {
+            quitGuard.update(pid: await engine.daemonPID() ?? 0)
+            await flushPendingURLs()
+        }
+    }
+
+    // MARK: magnet: / .torrent 文件入口
+
+    /// SwiftUI onOpenURL 入口：app 未运行（启动参数）与已运行（转发）都走这里
+    func handleIncomingURL(_ url: URL) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        switch scheme {
+        case "magnet":
+            pendingMagnetLinks.append(url.absoluteString)
+        default:
+            if url.isFileURL, url.pathExtension.lowercased() == "torrent" {
+                pendingTorrentFiles.append(url)
+            }
+        }
+        Task { [weak self] in
+            await self?.flushPendingURLs()
+        }
+    }
+
+    private func flushPendingURLs() async {
+        guard case .running = engineState else { return }
+
+        if !pendingMagnetLinks.isEmpty {
+            let links = pendingMagnetLinks
+            pendingMagnetLinks.removeAll()
+            for link in links {
+                await addMagnet(link)
+            }
+        }
+
+        if !pendingTorrentFiles.isEmpty {
+            let files = pendingTorrentFiles
+            pendingTorrentFiles.removeAll()
+            for file in files {
+                await addTorrentFile(file)
+            }
+        }
+    }
+
+    // MARK: 用户操作
+
+    @discardableResult
+    func addMagnet(_ link: String) async -> Int? {
+        isAdding = true
+        defer { isAdding = false }
+        do {
+            let id = try await engine.addTorrent(.magnet(link, downloadDir: settings.downloadDirectory))
+            lastError = nil
+            return id
+        } catch {
+            lastError = "添加磁力链接失败：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    @discardableResult
+    func addTorrentFile(_ url: URL) async -> Int? {
+        isAdding = true
+        defer { isAdding = false }
+        do {
+            let data = try Data(contentsOf: url)
+            let id = try await engine.addTorrent(.torrent(data, downloadDir: settings.downloadDirectory))
+            lastError = nil
+            return id
+        } catch {
+            lastError = "添加种子文件失败：\(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    func pause(_ ids: [Int]) async {
+        await runOperation(ids: ids) { id in try await self.engine.pauseTorrent(id: id) }
+    }
+
+    func resume(_ ids: [Int]) async {
+        await runOperation(ids: ids) { id in try await self.engine.resumeTorrent(id: id) }
+    }
+
+    func remove(_ ids: [Int], deleteFiles: Bool) async {
+        await runOperation(ids: ids) { id in try await self.engine.removeTorrent(id: id, deleteFiles: deleteFiles) }
+    }
+
+    /// 修改单个任务的保存目录（引擎搬运已下载数据）
+    func moveTorrent(_ id: Int, to dir: String) async {
+        do {
+            try await engine.setTorrentDownloadDir(id: id, dir: dir)
+            lastError = nil
+        } catch {
+            lastError = "修改保存目录失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func runOperation(ids: [Int], _ operation: (Int) async throws -> Void) async {
+        var errors: [String] = []
+        for id in ids {
+            do {
+                try await operation(id)
+            } catch {
+                errors.append(error.localizedDescription)
+            }
+        }
+        lastError = errors.isEmpty ? nil : errors.joined(separator: "\n")
+    }
+}

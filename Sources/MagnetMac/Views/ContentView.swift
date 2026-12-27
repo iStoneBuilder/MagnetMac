@@ -1,0 +1,182 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import MagnetMacCore
+
+struct ContentView: View {
+    @Environment(EngineCoordinator.self) private var coordinator
+    @State private var selection = Set<Int>()
+    @State private var showAddSheet = false
+    @State private var showDeleteConfirm = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EngineStatusBar()
+
+            List(selection: $selection) {
+                ForEach(coordinator.torrents) { torrent in
+                    TorrentRowView(torrent: torrent)
+                        .contextMenu {
+                            rowContextMenu(for: torrent)
+                        }
+                }
+            }
+            .listStyle(.inset)
+            .overlay {
+                if coordinator.torrents.isEmpty {
+                    EmptyStateView(showAddSheet: $showAddSheet)
+                }
+            }
+        }
+        .toolbar { toolbarContent }
+        .sheet(isPresented: $showAddSheet) {
+            AddTorrentSheet()
+        }
+        .alert("删除任务", isPresented: $showDeleteConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("仅移除任务") {
+                Task {
+                    await coordinator.remove(Array(selection), deleteFiles: false)
+                    selection.removeAll()
+                }
+            }
+            Button("移除并删除文件", role: .destructive) {
+                Task {
+                    await coordinator.remove(Array(selection), deleteFiles: true)
+                    selection.removeAll()
+                }
+            }
+        } message: {
+            Text("确定要删除选中的 \(selection.count) 个任务吗？")
+        }
+        .frame(minWidth: 720, minHeight: 460)
+    }
+
+    // MARK: 工具栏
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                showAddSheet = true
+            } label: {
+                Label("添加任务", systemImage: "plus")
+            }
+            .help("添加磁力链接或 .torrent 文件")
+            .keyboardShortcut("n", modifiers: .command)
+
+            Button {
+                Task { await coordinator.resume(Array(selection)) }
+            } label: {
+                Label("继续", systemImage: "play")
+            }
+            .disabled(selection.isEmpty || !selectionHas(paused: true))
+            .help("继续选中的任务")
+
+            Button {
+                Task { await coordinator.pause(Array(selection)) }
+            } label: {
+                Label("暂停", systemImage: "pause")
+            }
+            .disabled(selection.isEmpty || !selectionHas(paused: false))
+            .help("暂停选中的任务")
+
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+            .disabled(selection.isEmpty)
+            .help("删除选中的任务")
+        }
+
+        ToolbarItem(placement: .automatic) {
+            SettingsLink {
+                Label("设置", systemImage: "gearshape")
+            }
+            .help("设置（⌘,）")
+        }
+    }
+
+    private func selectionHas(paused: Bool) -> Bool {
+        coordinator.torrents
+            .filter { selection.contains($0.id) }
+            .contains { $0.status.isPaused == paused }
+    }
+
+    // MARK: 行右键菜单
+
+    @ViewBuilder
+    private func rowContextMenu(for torrent: TorrentItem) -> some View {
+        if torrent.status.isPaused {
+            Button("继续") {
+                Task { await coordinator.resume([torrent.id]) }
+            }
+        } else {
+            Button("暂停") {
+                Task { await coordinator.pause([torrent.id]) }
+            }
+        }
+
+        Divider()
+
+        Button("设置保存目录…") {
+            if let dir = FolderPicker.choose(prompt: "选择") {
+                Task { await coordinator.moveTorrent(torrent.id, to: dir) }
+            }
+        }
+
+        Button("打开保存目录") {
+            revealDownloadDir(torrent)
+        }
+        .disabled(torrent.downloadDir.isEmpty)
+
+        Divider()
+
+        Button("删除…", role: .destructive) {
+            selection = [torrent.id]
+            showDeleteConfirm = true
+        }
+    }
+
+    private func revealDownloadDir(_ torrent: TorrentItem) {
+        guard !torrent.downloadDir.isEmpty else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: torrent.downloadDir))
+    }
+}
+
+// MARK: - 空状态
+
+struct EmptyStateView: View {
+    @Binding var showAddSheet: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "tray")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("暂无下载任务")
+                .font(.headline)
+            Text("添加磁力链接或 .torrent 文件开始下载；\n也可以直接在浏览器里点磁力链接唤起本应用。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("添加任务…") { showAddSheet = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(40)
+    }
+}
+
+// MARK: - 文件夹选择
+
+enum FolderPicker {
+    static func choose(prompt: String = "选择") -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = prompt
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+}
