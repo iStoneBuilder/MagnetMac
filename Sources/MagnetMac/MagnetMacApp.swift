@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 @main
 struct MagnetMacApp: App {
@@ -9,6 +10,21 @@ struct MagnetMacApp: App {
         let settings = AppSettings()
         _settings = State(initialValue: settings)
         _coordinator = State(initialValue: EngineCoordinator(settings: settings))
+    }
+
+    /// 调试/支持入口：带 --open-settings 启动时直接打开设置窗口
+    /// （用于无 GUI 点击能力环境下的验证截图；不影响正常启动行为）
+    private func openSettingsWindowIfRequested() {
+        guard CommandLine.arguments.contains("--open-settings") else { return }
+        Task { @MainActor in
+            for _ in 0..<5 {
+                NSApp.activate(ignoringOtherApps: true)
+                if NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
     }
 
     var body: some Scene {
@@ -23,6 +39,7 @@ struct MagnetMacApp: App {
                 }
                 .task {
                     await coordinator.bootstrap()
+                    openSettingsWindowIfRequested()
                 }
         }
         .defaultSize(width: 880, height: 560)
