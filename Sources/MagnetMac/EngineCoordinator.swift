@@ -55,6 +55,13 @@ final class EngineCoordinator {
     /// 定时调度窗口当前是否生效（UI 提示用）
     private(set) var scheduleActive = false
 
+    // MARK: 内置搜索
+    var searchResults: [TorrentSearchResult] = []
+    var isSearching = false
+    var searchError: String?
+    var hasSearched = false
+    let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
+
     // MARK: 内部
 
     let engine: TransmissionEngine

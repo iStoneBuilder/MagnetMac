@@ -1,0 +1,34 @@
+import Foundation
+import MagnetMacCore
+
+/// 阶段二扩展：内置搜索的协调器入口（状态存于基类，方法在此）
+extension EngineCoordinator {
+    /// 清空搜索状态（打开搜索面板时调用）
+    func resetSearch() async {
+        searchResults = []
+        searchError = nil
+        hasSearched = false
+    }
+
+    /// 执行搜索；错误映射为中文文案存入 searchError
+    func performSearch(_ query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSearching = true
+        searchError = nil
+        defer { isSearching = false }
+        do {
+            searchResults = try await searchProvider.search(query: trimmed)
+            hasSearched = true
+        } catch {
+            searchResults = []
+            hasSearched = true
+            searchError = error.localizedDescription
+        }
+    }
+
+    /// 将搜索结果作为磁力链接加入下载
+    func addSearchResult(_ result: TorrentSearchResult) async {
+        _ = await addMagnet(result.magnetLink)
+    }
+}

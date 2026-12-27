@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showAddSheet = false
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
+    @State private var showSearchSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,6 +37,9 @@ struct ContentView: View {
         .sheet(item: $seedingTarget) { torrent in
             SeedingSettingsSheet(torrent: torrent)
         }
+        .sheet(isPresented: $showSearchSheet) {
+            SearchSheet()
+        }
         .alert("删除任务", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("仅移除任务") {
@@ -61,6 +65,14 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                showSearchSheet = true
+            } label: {
+                Label("搜索", systemImage: "magnifyingglass")
+            }
+            .help("搜索种子 / 磁力资源")
+            .keyboardShortcut("f", modifiers: .command)
+
             Button {
                 showAddSheet = true
             } label: {
