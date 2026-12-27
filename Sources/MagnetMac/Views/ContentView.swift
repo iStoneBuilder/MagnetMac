@@ -320,19 +320,26 @@ struct ContentView: View {
 
 // MARK: - 工具栏按钮按压反馈
 
-/// 让工具栏图标按钮的单击反馈更明显：按下时背景高亮 + 轻微缩放
+/// 让工具栏图标按钮既「看起来可点」又「点下去反馈明显」：
+/// 常显圆角底+细描边（读作按钮），按下时强调色填充+描边+缩放
 struct ToolbarPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
             .background(
-                configuration.isPressed
-                    ? Color.accentColor.opacity(0.25)
-                    : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(configuration.isPressed
+                          ? Color.accentColor.opacity(0.45)
+                          : Color.primary.opacity(0.16))
             )
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(
+                        configuration.isPressed ? Color.accentColor : Color.primary.opacity(0.30),
+                        lineWidth: 1)
+            )
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
