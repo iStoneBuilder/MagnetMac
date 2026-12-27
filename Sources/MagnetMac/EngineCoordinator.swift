@@ -8,7 +8,10 @@ import Darwin
 #endif
 
 /// daemon pid 快照 + 退出时同步清理（独立小类，避开 MainActor/Observation 隔离限制）
-private final class DaemonQuitGuard: @unchecked Sendable {
+final class DaemonQuitGuard: @unchecked Sendable {
+    /// 当前实例（信号处理函数经此访问；信号上下文不可捕获闭包）
+    static var current: DaemonQuitGuard?
+
     private let lock = NSLock()
     private var pid: Int32 = 0
 
@@ -23,16 +26,33 @@ private final class DaemonQuitGuard: @unchecked Sendable {
         lock.lock()
         let p = pid
         lock.unlock()
-        guard p > 0 else { return }
-        kill(p, SIGTERM)
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline && kill(p, 0) == 0 {
+        Self.terminate(pid: p)
+    }
+
+    /// 信号上下文安全版本：只用 kill/usleep/固定循环，不用 Date()/锁以外的任何东西
+    static func terminate(pid: Int32) {
+        guard pid > 0 else { return }
+        kill(pid, SIGTERM)
+        var waited = 0
+        while waited < 40 && kill(pid, 0) == 0 {  // 40 × 50ms = 2s
             usleep(50_000)
+            waited += 1
         }
-        if kill(p, 0) == 0 {
-            kill(p, SIGKILL)
+        if kill(pid, 0) == 0 {
+            kill(pid, SIGKILL)
         }
     }
+}
+
+/// SIGTERM 处理：willTerminateNotification 不会在 SIGTERM 时触发（macOS 已知行为），
+/// 需显式安装处理器才能清理 daemon 子进程；清理后 exit 以免进程悬挂。
+private let sigTermHandler: @convention(c) (Int32) -> Void = { _ in
+    DaemonQuitGuard.current?.terminateBlocking()
+    exit(EXIT_SUCCESS)
+}
+
+private func installTermSignalHandler() {
+    signal(SIGTERM, sigTermHandler)
 }
 
 /// 引擎协调器：持有引擎、轮询任务快照、路由 magnet: URL、暴露用户操作。
@@ -91,6 +111,8 @@ final class EngineCoordinator {
         self.settings = settings
         self.engine = engine
         self.scheduler = ScheduleScheduler(engine: engine, rule: settings.scheduleRule)
+        DaemonQuitGuard.current = self.quitGuard
+        installTermSignalHandler()
 
         // app 正常退出时尽力同步终止 daemon 子进程；
         // 强杀/崩溃场景由下次启动时的 reapStaleDaemon 兜底清理。

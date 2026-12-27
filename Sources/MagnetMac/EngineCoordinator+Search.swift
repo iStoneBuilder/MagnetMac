@@ -11,14 +11,14 @@ extension EngineCoordinator {
     }
 
     /// 执行搜索；错误映射为中文文案存入 searchError
-    func performSearch(_ query: String) async {
+    func performSearch(_ query: String, category: Int = 0) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isSearching = true
         searchError = nil
         defer { isSearching = false }
         do {
-            searchResults = try await searchProvider.search(query: trimmed)
+            searchResults = try await searchProvider.search(query: trimmed, category: category)
             hasSearched = true
         } catch {
             searchResults = []

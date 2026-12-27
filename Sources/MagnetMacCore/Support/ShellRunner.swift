@@ -21,7 +21,8 @@ enum ShellRunner {
 
         let tmpURL = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("magnetmac-shell-\(UUID().uuidString)")
-        guard !FileManager.default.createFile(atPath: tmpURL.path, contents: nil),
+        // 注意：createFile 成功返回 true，guard 条件不能取反（历史 bug：双负导致恒返回 nil）
+        guard FileManager.default.createFile(atPath: tmpURL.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: tmpURL) else {
             return nil
         }

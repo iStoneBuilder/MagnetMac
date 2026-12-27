@@ -36,10 +36,51 @@ public struct TorrentSearchResult: Identifiable, Sendable, Equatable {
     }
 }
 
+/// 搜索分类（The Pirate Bay 顶级类目 id；apibay q.php 的 cat 参数）
+public enum SearchCategory: Int, Sendable, CaseIterable, Identifiable {
+    case all = 0
+    case audio = 100
+    case video = 200
+    case applications = 300
+    case games = 400
+
+    public var id: Int { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .all: return "全部"
+        case .audio: return "音频"
+        case .video: return "视频"
+        case .applications: return "应用"
+        case .games: return "游戏"
+        }
+    }
+}
+
+/// 搜索关键词检查：源站为英文索引，CJK 关键词无法准确命中
+public enum SearchQueryHints {
+    /// 是否包含中日韩文字（命中时 UI 应提示换英文关键词）
+    public static func containsCJK(_ string: String) -> Bool {
+        for scalar in string.unicodeScalars {
+            let v = scalar.value
+            if (0x4E00...0x9FFF).contains(v)        // CJK 统一表意文字
+                || (0x3400...0x4DBF).contains(v)    // CJK 扩展 A
+                || (0x3040...0x309F).contains(v)    // 平假名
+                || (0x30A0...0x30FF).contains(v)    // 片假名
+                || (0xAC00...0xD7AF).contains(v)    // 谚文音节
+                || (0x1100...0x11FF).contains(v)    // 谚文 Jamo
+            {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 /// 搜索引擎协议：UI 只依赖协议，provider 可替换/扩展
 public protocol TorrentSearchProvider: Sendable {
     var name: String { get }
-    func search(query: String) async throws -> [TorrentSearchResult]
+    func search(query: String, category: Int) async throws -> [TorrentSearchResult]
 }
 
 /// 搜索错误
@@ -88,7 +129,7 @@ public struct PirateBaySearchProvider: TorrentSearchProvider {
         self.urlSession = urlSession
     }
 
-    public func search(query: String) async throws -> [TorrentSearchResult] {
+    public func search(query: String, category: Int) async throws -> [TorrentSearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw SearchError.invalidQuery }
 
@@ -97,7 +138,7 @@ public struct PirateBaySearchProvider: TorrentSearchProvider {
         }
         components.queryItems = [
             URLQueryItem(name: "q", value: trimmed),
-            URLQueryItem(name: "cat", value: "0"),
+            URLQueryItem(name: "cat", value: String(category)),
         ]
         guard let url = components.url else { throw SearchError.badResponse }
 

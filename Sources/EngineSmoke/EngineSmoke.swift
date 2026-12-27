@@ -136,7 +136,7 @@ func runSearch(query: String) async -> Int32 {
     }
     let provider = PirateBaySearchProvider()
     do {
-        let results = try await provider.search(query: query)
+        let results = try await provider.search(query: query, category: 0)
         print("[OK] 搜索 «\(query)» 命中 \(results.count) 条：")
         for result in results.prefix(5) {
             print("  - \(result.name) | \(result.sizeBytes) B | seeds \(result.seeders) | hash \(result.infoHash.prefix(8))…")

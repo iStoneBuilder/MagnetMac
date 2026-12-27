@@ -104,8 +104,11 @@ actor EngineProcessManager {
     /// 场景：app 被强杀后 daemon 成为孤儿进程。
     func reapStaleDaemon(configDir: URL) async {
         let marker = "-g \(configDir.path)"
-        guard let result = ShellRunner.run(args: ["/bin/ps", "-ax", "-o", "pid=,command="]),
-              result.status == 0 else { return }
+        let runResult = ShellRunner.run(args: ["/bin/ps", "-ax", "-o", "pid=,command="])
+        guard let result = runResult, result.status == 0 else {
+            Self.reapLog("ps failed or non-zero: status=\(runResult?.status.description ?? "nil")")
+            return
+        }
 
         var pidsToKill: [Int32] = []
         for line in result.output.split(separator: "\n") {
@@ -115,9 +118,11 @@ actor EngineProcessManager {
                 pidsToKill.append(pid)
             }
         }
+        Self.reapLog("matched pids=\(pidsToKill) marker=\(marker)")
 
         for pid in pidsToKill {
-            kill(pid, SIGTERM)
+            let termResult = kill(pid, SIGTERM)
+            Self.reapLog("SIGTERM to \(pid): errno=\(termResult == 0 ? 0 : errno)")
         }
         guard !pidsToKill.isEmpty else { return }
 
@@ -129,7 +134,22 @@ actor EngineProcessManager {
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         for pid in pidsToKill where kill(pid, 0) == 0 {
-            kill(pid, SIGKILL)
+            let killResult = kill(pid, SIGKILL)
+            Self.reapLog("SIGKILL to \(pid): errno=\(killResult == 0 ? 0 : errno)")
+        }
+        Self.reapLog("reap done")
+    }
+
+    /// 回收诊断日志（/tmp，仅排查用）
+    private static func reapLog(_ message: String) {
+        let line = "[\(Date())] \(message)\n"
+        let url = URL(fileURLWithPath: "/tmp/magnetmac-reap.log")
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(line.data(using: .utf8) ?? Data())
+            try? handle.close()
+        } else {
+            try? line.data(using: .utf8)?.write(to: url)
         }
     }
 

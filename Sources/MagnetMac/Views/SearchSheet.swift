@@ -7,20 +7,37 @@ struct SearchSheet: View {
     @Environment(EngineCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var category: SearchCategory = .all
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("搜索种子 / 磁力资源", text: $query)
+                TextField("搜索种子 / 磁力资源（建议英文关键词）", text: $query)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(runSearch)
+                Picker("分类", selection: $category) {
+                    ForEach(SearchCategory.allCases) { cat in
+                        Text(cat.displayName).tag(cat)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(width: 110)
                 Button("搜索") { runSearch() }
                     .disabled(coordinator.isSearching
                               || query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding()
+
+            if SearchQueryHints.containsCJK(query) {
+                Label("搜索源为英文索引（The Pirate Bay）：中文关键词往往命中无关资源，建议改用英文关键词。",
+                      systemImage: "info.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal)
+                    .padding(.bottom, 6)
+            }
 
             Divider()
 
@@ -117,6 +134,6 @@ struct SearchSheet: View {
     }
 
     private func runSearch() {
-        Task { await coordinator.performSearch(query) }
+        Task { await coordinator.performSearch(query, category: category.rawValue) }
     }
 }

@@ -57,3 +57,23 @@ final class SearchProviderTests: XCTestCase {
         XCTAssertEqual(parsed.displayName, name)
     }
 }
+
+final class SearchQueryHintsTests: XCTestCase {
+    func testContainsCJK() {
+        XCTAssertTrue(SearchQueryHints.containsCJK("电影"))
+        XCTAssertTrue(SearchQueryHints.containsCJK("ubuntu 镜像"))
+        XCTAssertTrue(SearchQueryHints.containsCJK("アニメ"))
+        XCTAssertTrue(SearchQueryHints.containsCJK("영화"))
+        XCTAssertFalse(SearchQueryHints.containsCJK("ubuntu iso"))
+        XCTAssertFalse(SearchQueryHints.containsCJK(""))
+    }
+}
+
+final class SearchCategoryTests: XCTestCase {
+    func testRawValues() {
+        XCTAssertEqual(SearchCategory.all.rawValue, 0)
+        XCTAssertEqual(SearchCategory.video.rawValue, 200)
+        XCTAssertEqual(SearchCategory.applications.displayName, "应用")
+        XCTAssertEqual(SearchCategory.allCases.count, 5)
+    }
+}
