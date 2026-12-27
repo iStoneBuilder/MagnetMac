@@ -3,6 +3,8 @@
 macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的核心体验：
 下载管理库、实时进度、限速、队列基础能力。
 
+**当前版本**：0.1.0 · macOS 14+ · SwiftUI + transmission
+
 **架构**：纯 SwiftUI 界面 + [transmission](https://transmissionbt.com/) 引擎
 （Homebrew `transmission-cli`）。App 以受管子进程方式运行
 `transmission-daemon --foreground`，通过 JSON-RPC 通信——协议工作全部交给
@@ -18,19 +20,30 @@ macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的�
 - **任务列表**：名称、进度 %、下载/上传速度、peer 数、大小、状态、剩余时间，
   1.5s 轮询实时刷新；磁力链接元数据获取阶段显示专属进度
 - **任务操作**：暂停 / 继续 / 删除（可选连同文件）/ 修改保存目录 / 打开保存目录，
-  支持多选批量操作
+  支持多选批量操作与行内快捷删除
 - **设置**：默认下载目录、全局下载/上传限速（KB/s）、引擎路径与重启、引擎日志
 - **队列管理**（阶段二）：队列排序（上移/下移/置顶/置底）、列表按队列位置排列
 - **做种管理**（阶段二）：做种率/做种时长实时展示；单任务做种率目标，达标自动停止做种
 - **定时调度**（阶段二）：引擎原生时间段限速（重启后仍生效）+ 应用级时间段自动暂停/恢复
 - **内置搜索**（阶段二）：The Pirate Bay 公共 API，结果一键添加磁力任务
 - **菜单栏快捷面板**（阶段二）：全局速度、进行中任务、快速添加磁力、打开主窗口
-- **内容查看**：任务右键「查看文件…」/ 工具栏「查看文件」打开文件面板
-  （文件清单、大小、完成度、Finder 定位、打开保存目录）；
+- **内容查看**：任务右键「查看文件…」打开文件面板（文件清单、大小、完成度、
+  Finder 定位、打开保存目录）；工具栏「查看文件」始终可点，直接打开默认下载文件夹；
   列表工具栏提供 下载中/已完成 状态筛选（本机策略禁止做种，无「做种中」视图）
+- **工具栏交互**：图标按钮带按压缩放 + 高亮反馈；无合适选中时点击
+  继续 / 暂停 / 删除 会弹窗提示原因，而非静默禁用
 - **本机禁做种策略**：新任务添加时即写入 seedRatioMode=1 + seedRatioLimit=0，
   引擎会在任务完成进入做种时立即自动停止（实测确认）；启动时对历史做种任务回填。
   如需单任务例外，用任务右键「做种设置」设定目标做种率（会话内生效）
+
+## 应用图标
+
+- 主视觉：玻璃蓝 link + 下载箭头 + 放射光线，由 `Scripts/make-icon.swift`
+  矢量生成 iconset / icns 并配进 .app
+- **亮 / 暗双变体**：`AppIcon.icns`（亮色）与 `AppIconDark.icns`（暗色，
+  深 navy 底 + 高对比母题，暗桌面不下沉、小尺寸仍可辨）
+- 运行时跟随系统明暗自动切换 Dock 图标（启动 / 系统明暗切换 / 回前台
+  三个时机检测）；菜单栏 glyph 使用 SF Symbol，自动适配明暗
 
 ## 环境要求
 
@@ -62,6 +75,7 @@ open build/MagnetMac.app
   「MagnetMac 想要访问下载文件夹」授权（TCC），属正常现象。
 - 若提示找不到引擎：`brew install transmission-cli`，或在
   设置 → 引擎 中手动指定 `transmission-daemon` 路径。
+- 各设置页界面截图见 `docs/screenshots/`。
 
 ## 阶段二功能速览
 
@@ -99,7 +113,9 @@ open -a MagnetMac "magnet:?xt=urn:btih:<40位hash>"
 MagnetMac/
 ├── Package.swift                 # SwiftPM：Core 库 + App + 验收工具 + 测试
 ├── Resources/Info.plist          # .app 打包用（magnet scheme、文档类型等）
+├── Resources/AppIcon*.icns       # 应用图标亮 / 暗双变体
 ├── Scripts/build.sh              # 构建 + 组包 + 签名 + LaunchServices 注册
+├── Scripts/make-icon.swift       # 应用图标矢量生成（iconset / icns）
 ├── Sources/
 │   ├── MagnetMacCore/            # 引擎无关核心层
 │   │   ├── Models/               #   任务/会话/参数/错误/状态模型
@@ -119,7 +135,8 @@ MagnetMac/
 ## 测试
 
 ```bash
-# 单元测试
+# 单元测试（64 用例：磁力链接解析 / 任务映射 / 端口探测 /
+#           直链下载 / 调度规则 / 搜索源 / shell 工具）
 swift test
 
 # 端到端验收（需要真实网络与已安装的引擎）：
