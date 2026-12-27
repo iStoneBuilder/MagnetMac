@@ -187,10 +187,9 @@ struct ContentView: View {
         }
 
         ToolbarItem(placement: .automatic) {
-            // 设置按钮醒目化：带边框胶囊 + 实心齿轮 + 文字（用户反馈原纯图标不显眼）
+            // 设置按钮：仅齿轮图标（用户要求去掉「设置」文字），保留胶囊底纹维持可见度
             SettingsLink {
-                Label("设置", systemImage: "gearshape.fill")
-                    .labelStyle(.titleAndIcon)
+                Image(systemName: "gearshape.fill")
             }
             .buttonStyle(.bordered)
             .help("设置（⌘,）")
