@@ -97,7 +97,9 @@ private struct GeneralPane: View {
 
                 LabeledContent("版本") {
                     Text(appVersion)
-                        .foregroundStyle(.secondary)
+                        .fontWeight(.medium)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
                 }
                 LabeledContent("下载引擎") {
                     Text("transmission（受管子进程，JSON-RPC 通信）")

@@ -1,0 +1,189 @@
+// make-icon.swift — MagnetMac 应用图标生成器（CoreGraphics 矢量绘制）
+//
+// 用法：
+//   swift Scripts/make-icon.swift --variant a|b --iconset <dir> [--preview <png>]
+//
+// 设计说明（macOS 图标规范）：
+// - 1024 画布，圆角矩形徽章内缩 82pt、圆角半径 192pt（≈0.2237 比例，贴合 macOS Big Sur+ 图标形状）
+// - 每个尺寸以矢量重绘（非位图缩放），保证 16px 仍可辨识
+// - 主题：磁力（马蹄形磁铁）+ 下载（向下箭头）；深色徽章在深浅色桌面均成立
+// 变体：
+//   a = 精修稿：靛紫渐变徽章 + 镀铬磁铁 + 红色磁极 + 白色下载箭头
+//   b = 备选稿：青蓝渐变徽章 + 纯白扁平磁铁 + 琥珀色磁极/箭头
+// 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
+
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+// MARK: - 绘制
+
+enum Variant: String {
+    case a, b
+}
+
+struct IconStyle {
+    let bgTop: CGColor
+    let bgBottom: CGColor
+    let bodyTop: CGColor
+    let bodyBottom: CGColor
+    let tip: CGColor
+    let arrow: CGColor
+    let highlightAlpha: CGFloat
+}
+
+let styles: [Variant: IconStyle] = [
+    .a: IconStyle(
+        bgTop: CGColor(red: 0.26, green: 0.22, blue: 0.78, alpha: 1),   // indigo
+        bgBottom: CGColor(red: 0.55, green: 0.20, blue: 0.88, alpha: 1), // violet
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 0.71, green: 0.76, blue: 0.85, alpha: 1), // silver
+        tip: CGColor(red: 0.90, green: 0.24, blue: 0.24, alpha: 1),     // red poles
+        arrow: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        highlightAlpha: 0.10
+    ),
+    .b: IconStyle(
+        bgTop: CGColor(red: 0.05, green: 0.58, blue: 0.53, alpha: 1),   // teal
+        bgBottom: CGColor(red: 0.05, green: 0.45, blue: 0.62, alpha: 1), // blue
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1),
+        tip: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1),     // amber poles
+        arrow: CGColor(red: 0.99, green: 0.87, blue: 0.45, alpha: 1),
+        highlightAlpha: 0.06
+    ),
+]
+
+/// 在 1024 坐标系内绘制（调用方通过 CGContext scale 适配任意尺寸）
+func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
+    guard let style = styles[variant] else { return }
+    let s = CGFloat(size) / 1024.0
+    ctx.saveGState()
+    ctx.scaleBy(x: s, y: s)
+
+    // 徽章圆角矩形（macOS 形状：内缩 82、圆角 192）
+    let badge = CGRect(x: 82, y: 82, width: 860, height: 860)
+    let radius: CGFloat = 192
+    let badgePath = CGPath(roundedRect: badge, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    ctx.saveGState()
+    ctx.addPath(badgePath)
+    ctx.clip()
+    // 背景渐变
+    let bg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                        colors: [style.bgTop, style.bgBottom] as CFArray,
+                        locations: [0, 1])!
+    ctx.drawLinearGradient(bg, start: CGPoint(x: 82, y: 942), end: CGPoint(x: 942, y: 82),
+                           options: [.drawsAfterEndLocation])
+    // 顶部柔和高光
+    if style.highlightAlpha > 0 {
+        let hl = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                            colors: [CGColor(red: 1, green: 1, blue: 1, alpha: style.highlightAlpha),
+                                     CGColor(red: 1, green: 1, blue: 1, alpha: 0)] as CFArray,
+                            locations: [0, 1])!
+        ctx.drawLinearGradient(hl, start: CGPoint(x: 512, y: 942), end: CGPoint(x: 512, y: 560),
+                               options: [.drawsAfterEndLocation])
+    }
+    ctx.restoreGState()
+
+    // ---- 马蹄形磁铁（开口向下）----
+    let cx: CGFloat = 512, cy: CGFloat = 507
+    let R: CGFloat = 240, r: CGFloat = 132
+    let legBottom: CGFloat = 337
+    let magnet = CGMutablePath()
+    magnet.move(to: CGPoint(x: cx - R, y: legBottom))
+    magnet.addLine(to: CGPoint(x: cx - R, y: cy))
+    magnet.addArc(center: CGPoint(x: cx, y: cy), radius: R, startAngle: .pi, endAngle: 0,
+                  clockwise: true) // 外弧（经过顶部）
+    magnet.addLine(to: CGPoint(x: cx + R, y: legBottom))
+    magnet.addLine(to: CGPoint(x: cx + r, y: legBottom))
+    magnet.addLine(to: CGPoint(x: cx + r, y: cy))
+    magnet.addArc(center: CGPoint(x: cx, y: cy), radius: r, startAngle: 0, endAngle: .pi,
+                  clockwise: false) // 内弧（经过顶部）
+    magnet.addLine(to: CGPoint(x: cx - r, y: legBottom))
+    magnet.closeSubpath()
+
+    let bodyGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                              colors: [style.bodyTop, style.bodyBottom] as CFArray,
+                              locations: [0, 1])!
+    ctx.saveGState()
+    ctx.addPath(magnet)
+    ctx.clip()
+    ctx.drawLinearGradient(bodyGrad, start: CGPoint(x: cx, y: cy + R), end: CGPoint(x: cx, y: legBottom),
+                           options: [.drawsAfterEndLocation])
+    ctx.restoreGState()
+
+    // 磁极（腿底红色/琥珀色带）
+    let tipH: CGFloat = 74
+    ctx.setFillColor(style.tip)
+    ctx.fill(CGRect(x: cx - R, y: legBottom, width: R - r, height: tipH))
+    ctx.fill(CGRect(x: cx + r, y: legBottom, width: R - r, height: tipH))
+
+    // ---- 下载箭头（U 口中央、指向下）----
+    let arrow = CGMutablePath()
+    let shaftW: CGFloat = 42
+    arrow.move(to: CGPoint(x: cx - shaftW, y: 607))
+    arrow.addLine(to: CGPoint(x: cx + shaftW, y: 607))
+    arrow.addLine(to: CGPoint(x: cx + shaftW, y: 417))
+    arrow.addLine(to: CGPoint(x: cx + 88, y: 417))
+    arrow.addLine(to: CGPoint(x: cx, y: 277))
+    arrow.addLine(to: CGPoint(x: cx - 88, y: 417))
+    arrow.addLine(to: CGPoint(x: cx - shaftW, y: 417))
+    arrow.closeSubpath()
+    ctx.setFillColor(style.arrow)
+    ctx.addPath(arrow)
+    ctx.fillPath()
+
+    ctx.restoreGState()
+}
+
+func renderPNG(size: Int, variant: Variant) -> CGImage {
+    let cs = CGColorSpaceCreateDeviceRGB()
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                        bytesPerRow: 0, space: cs,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    // 透明底
+    ctx.clear(CGRect(x: 0, y: 0, width: size, height: size))
+    drawIcon(size: size, variant: variant, ctx: ctx)
+    return ctx.makeImage()!
+}
+
+func writePNG(_ image: CGImage, to url: URL) {
+    let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, image, nil)
+    CGImageDestinationFinalize(dest)
+}
+
+// MARK: - CLI
+
+let args = CommandLine.arguments
+func argValue(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    return args[i + 1]
+}
+
+let variant = Variant(rawValue: argValue("--variant") ?? "a") ?? .a
+guard let iconsetDir = argValue("--iconset") else {
+    FileHandle.standardError.write("--iconset <dir> 必填\n".data(using: .utf8)!)
+    exit(2)
+}
+
+let iconsetName: [(String, Int)] = [
+    ("icon_16x16", 16), ("icon_16x16@2x", 32),
+    ("icon_32x32", 32), ("icon_32x32@2x", 64),
+    ("icon_128x128", 128), ("icon_128x128@2x", 256),
+    ("icon_256x256", 256), ("icon_256x256@2x", 512),
+    ("icon_512x512", 512), ("icon_512x512@2x", 1024),
+]
+
+let fm = FileManager.default
+try? fm.removeItem(atPath: iconsetDir)
+try! fm.createDirectory(atPath: iconsetDir, withIntermediateDirectories: true)
+for (name, size) in iconsetName {
+    let img = renderPNG(size: size, variant: variant)
+    writePNG(img, to: URL(fileURLWithPath: iconsetDir).appendingPathComponent("\(name).png"))
+}
+if let previewPath = argValue("--preview") {
+    writePNG(renderPNG(size: 1024, variant: variant), to: URL(fileURLWithPath: previewPath))
+}
+print("iconset written: \(iconsetDir) (variant \(variant.rawValue))")

@@ -17,3 +17,4 @@ xcuserdata/
 # Local config / secrets
 *.local.xcconfig
 handoff/
+Resources/AppIcon.iconset/

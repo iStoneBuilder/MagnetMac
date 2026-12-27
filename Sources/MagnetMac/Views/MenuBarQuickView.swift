@@ -125,7 +125,7 @@ struct MenuBarLabelView: View {
     var body: some View {
         let speeds = coordinator.activeSpeeds
         HStack(spacing: 3) {
-            Image(systemName: "arrow.down.circle.fill")
+            Image(systemName: "magnet")
             if speeds.down > 0 || speeds.up > 0 {
                 Text(shortSpeed(speeds.down))
                     .font(.caption2)

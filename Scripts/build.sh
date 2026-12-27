@@ -55,6 +55,11 @@ chmod +x "$APP/Contents/MacOS/MagnetMac"
 
 # Info.plist / PkgInfo
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+
+# 应用图标（Resources/AppIcon.icns；由 Scripts/make-icon.swift 生成）
+if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
+    cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # 验收工具（不进 .app，放在 build/ 下便于脚本调用）
