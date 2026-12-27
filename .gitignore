@@ -1,0 +1,18 @@
+# SwiftPM
+.build/
+.swiftpm/
+
+# Build artifacts
+build/
+*.app/
+DerivedData/
+
+# Xcode
+*.xcuserstate
+xcuserdata/
+
+# macOS
+.DS_Store
+
+# Local config / secrets
+*.local.xcconfig
