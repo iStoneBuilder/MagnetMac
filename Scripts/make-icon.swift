@@ -8,8 +8,10 @@
 // - 每个尺寸以矢量重绘（非位图缩放），保证 16px 仍可辨识
 // - 主题：磁力（马蹄形磁铁）+ 下载（向下箭头）；深色徽章在深浅色桌面均成立
 // 变体：
-//   a = 精修稿：靛紫渐变徽章 + 镀铬磁铁 + 红色磁极 + 白色下载箭头
-//   b = 备选稿：青蓝渐变徽章 + 纯白扁平磁铁 + 琥珀色磁极/箭头
+//   a = 磁铁精修稿（历史方案）：靛紫渐变 + 镀铬磁铁 + 红磁极 + 白箭头
+//   b = 磁铁扁平稿（历史方案）：青蓝渐变 + 白磁铁 + 琥珀磁极/箭头
+//   c = 闪电+下方箭头（当前采用）：靛紫渐变 + 琥珀闪电 + 白箭头
+//   d = 闪电+下方箭头（备选摆法）：青蓝渐变 + 白闪电 + 琥珀箭头
 // 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
 
 import CoreGraphics
@@ -20,7 +22,14 @@ import UniformTypeIdentifiers
 // MARK: - 绘制
 
 enum Variant: String {
-    case a, b
+    /// a = 磁铁稿（历史方案）
+    case a
+    /// b = 磁铁扁平稿（历史方案）
+    case b
+    /// c = 闪电+下方箭头（当前采用）：靛紫渐变 + 琥珀闪电 + 白色箭头
+    case c
+    /// d = 闪电+下方箭头（备选摆法）：青蓝渐变 + 白色闪电 + 琥珀箭头
+    case d
 }
 
 struct IconStyle {
@@ -50,6 +59,24 @@ let styles: [Variant: IconStyle] = [
         bodyBottom: CGColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1),
         tip: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1),     // amber poles
         arrow: CGColor(red: 0.99, green: 0.87, blue: 0.45, alpha: 1),
+        highlightAlpha: 0.06
+    ),
+    .c: IconStyle(
+        bgTop: CGColor(red: 0.26, green: 0.22, blue: 0.78, alpha: 1),
+        bgBottom: CGColor(red: 0.55, green: 0.20, blue: 0.88, alpha: 1),
+        bodyTop: CGColor(red: 0.99, green: 0.88, blue: 0.28, alpha: 1), // amber bolt top
+        bodyBottom: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1), // amber bolt bottom
+        tip: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1),
+        arrow: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        highlightAlpha: 0.10
+    ),
+    .d: IconStyle(
+        bgTop: CGColor(red: 0.05, green: 0.58, blue: 0.53, alpha: 1),
+        bgBottom: CGColor(red: 0.05, green: 0.45, blue: 0.62, alpha: 1),
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1),
+        tip: CGColor(red: 0.99, green: 0.87, blue: 0.45, alpha: 1),
+        arrow: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1),
         highlightAlpha: 0.06
     ),
 ]
@@ -84,6 +111,13 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
                                options: [.drawsAfterEndLocation])
     }
     ctx.restoreGState()
+
+    // c/d 变体：闪电主体 + 下方下载箭头
+    if variant == .c || variant == .d {
+        drawBoltAndArrow(style: style, ctx: ctx)
+        ctx.restoreGState()
+        return
+    }
 
     // ---- 马蹄形磁铁（开口向下）----
     let cx: CGFloat = 512, cy: CGFloat = 507
@@ -134,6 +168,46 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
     ctx.fillPath()
 
     ctx.restoreGState()
+}
+
+/// 闪电 + 下方箭头（c/d 变体主视觉）：闪电象征速度/能量，下方箭头表下载方向。
+/// 闪电轮廓取自经典 zap 形（六点多边形），每尺寸矢量重绘保证小尺寸可辨识。
+func drawBoltAndArrow(style: IconStyle, ctx: CGContext) {
+    let cx: CGFloat = 512
+    // 闪电（y 向上）：顶尖 → 左中 → 内折 → 底尖 → 右中 → 内折
+    let bolt = CGMutablePath()
+    bolt.move(to: CGPoint(x: cx + 48, y: 860))
+    bolt.addLine(to: CGPoint(x: cx - 192, y: 584))
+    bolt.addLine(to: CGPoint(x: cx - 24, y: 584))
+    bolt.addLine(to: CGPoint(x: cx - 48, y: 404))
+    bolt.addLine(to: CGPoint(x: cx + 192, y: 630))
+    bolt.addLine(to: CGPoint(x: cx + 24, y: 630))
+    bolt.closeSubpath()
+
+    let boltGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                              colors: [style.bodyTop, style.bodyBottom] as CFArray,
+                              locations: [0, 1])!
+    ctx.saveGState()
+    ctx.addPath(bolt)
+    ctx.clip()
+    ctx.drawLinearGradient(boltGrad, start: CGPoint(x: cx, y: 860), end: CGPoint(x: cx, y: 404),
+                           options: [.drawsAfterEndLocation])
+    ctx.restoreGState()
+
+    // 下方下载箭头
+    let arrow = CGMutablePath()
+    let shaftW: CGFloat = 44
+    arrow.move(to: CGPoint(x: cx - shaftW, y: 360))
+    arrow.addLine(to: CGPoint(x: cx + shaftW, y: 360))
+    arrow.addLine(to: CGPoint(x: cx + shaftW, y: 230))
+    arrow.addLine(to: CGPoint(x: cx + 105, y: 230))
+    arrow.addLine(to: CGPoint(x: cx, y: 150))
+    arrow.addLine(to: CGPoint(x: cx - 105, y: 230))
+    arrow.addLine(to: CGPoint(x: cx - shaftW, y: 230))
+    arrow.closeSubpath()
+    ctx.setFillColor(style.arrow)
+    ctx.addPath(arrow)
+    ctx.fillPath()
 }
 
 func renderPNG(size: Int, variant: Variant) -> CGImage {
