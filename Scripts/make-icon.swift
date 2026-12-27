@@ -12,6 +12,8 @@
 //   b = 磁铁扁平稿（历史方案）：青蓝渐变 + 白磁铁 + 琥珀磁极/箭头
 //   c = 闪电+下方箭头（当前采用）：靛紫渐变 + 琥珀闪电 + 白箭头
 //   d = 闪电+下方箭头（备选摆法）：青蓝渐变 + 白闪电 + 琥珀箭头
+//   e = 草图稿：单笔画闪电+底部弯成下载箭头（描边风格），靛紫渐变 + 白线
+//   f = 草图稿备选配色：深 navy 渐变 + 琥珀线
 // 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
 
 import CoreGraphics
@@ -30,6 +32,10 @@ enum Variant: String {
     case c
     /// d = 闪电+下方箭头（备选摆法）：青蓝渐变 + 白色闪电 + 琥珀箭头
     case d
+    /// e = 草图稿（单笔画闪电+底部弯成下载箭头）：品牌靛紫渐变 + 白色细描边
+    case e
+    /// f = 草图稿备选配色：深navy渐变 + 琥珀色描边
+    case f
 }
 
 struct IconStyle {
@@ -79,6 +85,24 @@ let styles: [Variant: IconStyle] = [
         arrow: CGColor(red: 0.96, green: 0.62, blue: 0.10, alpha: 1),
         highlightAlpha: 0.06
     ),
+    .e: IconStyle(
+        bgTop: CGColor(red: 0.26, green: 0.22, blue: 0.78, alpha: 1),
+        bgBottom: CGColor(red: 0.55, green: 0.20, blue: 0.88, alpha: 1),
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        tip: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        arrow: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1), // 描边主体色
+        highlightAlpha: 0.10
+    ),
+    .f: IconStyle(
+        bgTop: CGColor(red: 0.12, green: 0.11, blue: 0.29, alpha: 1), // deep navy
+        bgBottom: CGColor(red: 0.19, green: 0.18, blue: 0.55, alpha: 1),
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        tip: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        arrow: CGColor(red: 0.98, green: 0.75, blue: 0.14, alpha: 1), // amber stroke
+        highlightAlpha: 0.08
+    ),
 ]
 
 /// 在 1024 坐标系内绘制（调用方通过 CGContext scale 适配任意尺寸）
@@ -111,6 +135,13 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
                                options: [.drawsAfterEndLocation])
     }
     ctx.restoreGState()
+
+    // e/f 变体：草图单笔画闪电+底部箭头（描边风格）
+    if variant == .e || variant == .f {
+        drawSketchStroke(style: style, ctx: ctx)
+        ctx.restoreGState()
+        return
+    }
 
     // c/d 变体：闪电主体 + 下方下载箭头
     if variant == .c || variant == .d {
@@ -167,6 +198,34 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
     ctx.addPath(arrow)
     ctx.fillPath()
 
+    ctx.restoreGState()
+}
+
+/// 草图稿（e/f）：单笔画闪电，尾端顺势弯成向下的下载箭头——闪电的尾巴就是箭杆，
+/// 箭尖处两笔短弧构成箭头翼。还原 docs/sketches/icon-sketch.jpg 构图，描边风格。
+func drawSketchStroke(style: IconStyle, ctx: CGContext) {
+    // 主笔：顶起笔 → 左下斜折 → 右上折返 → 长尾弯向下箭尖（箭杆=闪电尾）
+    let stroke = CGMutablePath()
+    stroke.move(to: CGPoint(x: 572, y: 845))
+    stroke.addLine(to: CGPoint(x: 402, y: 500))
+    stroke.addLine(to: CGPoint(x: 632, y: 575))
+    stroke.addCurve(to: CGPoint(x: 512, y: 200),
+                    control1: CGPoint(x: 602, y: 380),
+                    control2: CGPoint(x: 527, y: 270))
+    // 箭头左翼（自箭尖向左上，长弧保证与箭杆/折返留空）
+    stroke.move(to: CGPoint(x: 512, y: 200))
+    stroke.addLine(to: CGPoint(x: 362, y: 310))
+    // 箭头右翼（自箭尖向右上，浅角张开）
+    stroke.move(to: CGPoint(x: 512, y: 200))
+    stroke.addLine(to: CGPoint(x: 662, y: 310))
+
+    ctx.saveGState()
+    ctx.setStrokeColor(style.arrow)
+    ctx.setLineWidth(88)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    ctx.addPath(stroke)
+    ctx.strokePath()
     ctx.restoreGState()
 }
 
