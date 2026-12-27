@@ -107,6 +107,14 @@ public actor TransmissionEngine: TorrentEngine {
         await processManager.reapStaleDaemon(configDir: config.configDir)
 
         // 4. 选空闲端口（RPC + peer 两个都要空闲）
+        // 首选端口可能仍被上一代 daemon 的退出过程占用：短暂等待其释放，
+        // 避免常规重启落到随机端口（曾实测：kill 后立刻重启会换端口）
+        if FreePortFinder.isFree(port: config.preferredRPCPort) == false {
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                if FreePortFinder.isFree(port: config.preferredRPCPort) { break }
+            }
+        }
         var rpcPort: Int?
         var peerPort: Int?
         if let preferred = FreePortFinder.pick(preferred: config.preferredRPCPort),
