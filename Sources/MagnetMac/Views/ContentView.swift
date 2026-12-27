@@ -10,7 +10,7 @@ struct ContentView: View {
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
     @State private var showSearchSheet = false
-    @State private var listFilter: TorrentListFilter = .all
+    @State private var listFilter: TorrentListFilter = .active
     @State private var contentTorrent: TorrentItem?
 
     var body: some View {

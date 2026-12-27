@@ -40,6 +40,10 @@ struct SeedingSettingsSheet: View {
             }
             .disabled(!enabled)
 
+            Text("本机默认策略为禁止做种（完成后引擎自动停止）。开启此设置会为该任务做例外，会话内生效。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             if torrent.status == .seeding {
                 Text("当前：做种率 \(torrent.uploadRatio.map { String(format: "%.2f", $0) } ?? "—") · 已做种 \(DisplayFormatter.eta(seconds: torrent.seedingSeconds))")
                     .font(.caption)

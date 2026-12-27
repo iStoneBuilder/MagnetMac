@@ -141,18 +141,39 @@ final class TorrentListFilterTests: XCTestCase {
         let stopped = item(status: .stopped, progress: 0.2)
         let checking = item(status: .checking, progress: 0.0)
 
-        XCTAssertTrue(TorrentListFilter.all.matches(downloading))
         XCTAssertTrue(TorrentListFilter.active.matches(downloading))
         XCTAssertTrue(TorrentListFilter.active.matches(checking))
         XCTAssertFalse(TorrentListFilter.active.matches(seeding))
-        XCTAssertTrue(TorrentListFilter.seeding.matches(seeding))
-        XCTAssertFalse(TorrentListFilter.seeding.matches(downloading))
+        XCTAssertFalse(TorrentListFilter.active.matches(stopped))
         XCTAssertTrue(TorrentListFilter.completed.matches(seeding))
         XCTAssertFalse(TorrentListFilter.completed.matches(downloading))
         XCTAssertFalse(TorrentListFilter.completed.matches(stopped))
     }
 
     func testDisplayNames() {
-        XCTAssertEqual(TorrentListFilter.allCases.map(\.displayName), ["全部", "下载中", "做种中", "已完成"])
+        // 本机禁做种策略：只保留 下载中 / 已完成 两档
+        XCTAssertEqual(TorrentListFilter.allCases.map(\.displayName), ["下载中", "已完成"])
+    }
+}
+
+final class SeedPolicyTests: XCTestCase {
+    private func item(mode: Int, limit: Double, status: TorrentStatus) -> TorrentItem {
+        TorrentItem(id: 1, name: "t", status: status, progress: 1.0, seedRatioLimit: limit, seedRatioMode: mode)
+    }
+
+    func testRequiresNoSeed() {
+        // 正在做种且未配置禁做种 → 需要施加策略
+        XCTAssertTrue(SeedPolicy.requiresNoSeed(item: item(mode: 0, limit: 2.0, status: .seeding)))
+        // 已配置 mode1+limit0 → 不需重复施加
+        XCTAssertFalse(SeedPolicy.requiresNoSeed(item: item(mode: 1, limit: 0, status: .seeding)))
+        // 用户例外（mode1+limit1.0）→ 启动回填会回正
+        XCTAssertTrue(SeedPolicy.requiresNoSeed(item: item(mode: 1, limit: 1.0, status: .seeding)))
+        // 非做种状态 → 不施加
+        XCTAssertFalse(SeedPolicy.requiresNoSeed(item: item(mode: 0, limit: 2.0, status: .downloading)))
+        XCTAssertFalse(SeedPolicy.requiresNoSeed(item: item(mode: 0, limit: 2.0, status: .stopped)))
+    }
+
+    func testNoSeedLimitValue() {
+        XCTAssertEqual(SeedPolicy.noSeedLimit, 0)
     }
 }

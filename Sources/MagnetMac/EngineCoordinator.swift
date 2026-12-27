@@ -88,6 +88,25 @@ final class EngineCoordinator {
     var contentError: String?
     var isLoadingContent = false
 
+    /// 本机禁做种策略：新任务添加后立即写入 seedRatioMode=1 + seedRatioLimit=0，
+    /// 引擎会在任务进入做种时立即停止（实测确认）；失败不阻塞添加流程
+    func applyNoSeedPolicy(torrentID id: Int) async {
+        _ = try? await engine.setSeedRatio(id: id, limit: SeedPolicy.noSeedLimit, enabled: true)
+    }
+
+    /// 启动回填：对当前正在做种且未配置禁做种的历史任务补施策略
+    func applyNoSeedPolicyToExisting() async {
+        guard case .running = engineState else { return }
+        do {
+            let items = try await engine.torrents()
+            for item in items where SeedPolicy.requiresNoSeed(item: item) {
+                await applyNoSeedPolicy(torrentID: item.id)
+            }
+        } catch {
+            // 回填失败不影响主流程
+        }
+    }
+
     /// 加载任务内文件列表（文件面板打开/刷新时调用）
     func loadContent(for id: Int) async {
         isLoadingContent = true
@@ -182,6 +201,7 @@ final class EngineCoordinator {
             engineState = await engine.currentState()
             await applySettingsToEngine()
             await scheduler.updateRule(settings.scheduleRule)
+            await applyNoSeedPolicyToExisting()
         } catch {
             lastError = error.localizedDescription
             engineState = await engine.currentState()
@@ -310,6 +330,7 @@ final class EngineCoordinator {
         defer { isAdding = false }
         do {
             let id = try await engine.addTorrent(.magnet(link, downloadDir: settings.downloadDirectory))
+            await applyNoSeedPolicy(torrentID: id)
             lastError = nil
             return id
         } catch {
@@ -325,6 +346,7 @@ final class EngineCoordinator {
         do {
             let data = try Data(contentsOf: url)
             let id = try await engine.addTorrent(.torrent(data, downloadDir: settings.downloadDirectory))
+            await applyNoSeedPolicy(torrentID: id)
             lastError = nil
             return id
         } catch {

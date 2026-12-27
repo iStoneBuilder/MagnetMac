@@ -79,27 +79,24 @@ extension TorrentFileItem {
 }
 
 /// 任务列表筛选（UI 与纯逻辑分离，便于测试）
+///
+/// 注意：按用户本机策略「不允许做种」，筛选只保留 下载中 / 已完成 两档；
+/// 完成的任务会被引擎自动停止做种（seedRatioLimit=0），不再出现「做种中」视图。
 public enum TorrentListFilter: String, CaseIterable, Identifiable, Sendable {
-    case all
     case active
-    case seeding
     case completed
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .all: return "全部"
         case .active: return "下载中"
-        case .seeding: return "做种中"
         case .completed: return "已完成"
         }
     }
 
     public func matches(_ item: TorrentItem) -> Bool {
         switch self {
-        case .all:
-            return true
         case .active:
             switch item.status {
             case .checking, .checkWait, .downloading, .downloadWait:
@@ -107,10 +104,20 @@ public enum TorrentListFilter: String, CaseIterable, Identifiable, Sendable {
             default:
                 return false
             }
-        case .seeding:
-            return item.status == .seeding
         case .completed:
             return item.progress >= 0.999
         }
     }
+}
+
+/// 本机禁做种策略的纯判定逻辑
+public enum SeedPolicy {
+    /// 任务是否应被施加「禁止做种」策略：
+    /// 正在做种且尚未配置为「模式 1 + 目标 0」（引擎在该配置下会立即停止做种）
+    public static func requiresNoSeed(item: TorrentItem) -> Bool {
+        item.status == .seeding && !(item.seedRatioMode == 1 && item.seedRatioLimit == 0)
+    }
+
+    /// 施加策略的 RPC 参数（seedRatioMode=1 + seedRatioLimit=0；实测引擎立即停止做种）
+    public static let noSeedLimit: Double = 0
 }
