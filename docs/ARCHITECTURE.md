@@ -193,12 +193,23 @@ MVP 不做推送（transmission 无事件流），轮询足够且最稳。
 6. 设置：默认下载目录、全局限速（上下行 KB/s）。
 7. 真实磁力链（Ubuntu ISO）完整流程：添加 → 下载推进 → 暂停 → 继续 → 删除。
 
-## 7. 后续展望（阶段二及发行化）
+## 7. 阶段二实现记录与后续展望
 
-- **阶段二**：队列管理（`queue-move-*` RPC）、定时调度（alternate speed +
-  `peak-rate` 时间表）、做种率/时长管理（`seedRatioLimit`/`seedIdleLimit`）、
-  内置搜索（torrent 搜索 API/站点适配）、菜单栏快捷面板（MenuBarExtra）、
-  深色模式适配、批量操作（多选 + 工具栏）。
+### 7.1 阶段二已实现（2026-12-27）
+
+| 功能 | 实现要点 | 引擎 RPC 事实（实测） |
+|---|---|---|
+| 队列管理 | `queue-move-top/up/down/bottom`；列表按 `queuePosition` 排序；右键菜单含边界禁用 | queue-move-* 实测生效（位置交换确认） |
+| 做种管理 | 任务行展示 `uploadRatio`/`secondsSeeding`；做种设置面板写 `seedRatioMode=1 + seedRatioLimit` | `uploadRatio` 以 -1 表示未知；`metadataComplete` 不存在（见 §4.5 注）；session 级 ratio 字段名不可靠，故只做单任务粒度 |
+| 定时调度 | 双机制：引擎原生 `alt-speed-time-*`（限速切换，持久于 daemon）+ 应用级 `ScheduleRule`/`ScheduleScheduler`（暂停/恢复，边沿触发、只恢复自己暂停的任务、跨午夜与星期掩码有测试） | `alt-speed-time-begin/end` 为距午夜分钟数、`time-day` 位掩码 127=每天 |
+| 内置搜索 | `TorrentSearchProvider` 协议 + PirateBaySearchProvider（apibay.org `q.php`）；解析过滤占位记录；磁力链接严格转义并附默认 tracker | API 返回 JSON 数组；无结果时为 info_hash 全 0 占位记录 |
+| 菜单栏快捷 | `MenuBarExtra`（window 样式）+ 实时速度 label；`openWindow(id:)` 打开主窗口 | — |
+
+引擎限制记录：**单任务带宽优先级（bandwidthPriority）在 4.1.5 的 torrent-set 中
+不生效**（rpcimpl.cc 中 `set_bandwidth_priority` 仅出现在 torrent-add 路径），
+因此未暴露「事后改优先级」；以队列位置 + 后续的单任务限速能力作为替代。
+
+### 7.2 后续展望（发行化等）
 - **发行化**：随包捆绑 transmission-daemon（GPLv2/3 合规：提供源码获取方式、
   保持 GPL 组件声明）、Developer ID 签名 + 公证、Sparkle 自动更新、
   可选嵌入 libtransmission 去掉子进程（需重评 §2.3 问题在库形态下的表现）。
