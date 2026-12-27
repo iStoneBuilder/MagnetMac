@@ -10,13 +10,15 @@ struct ContentView: View {
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
     @State private var showSearchSheet = false
+    @State private var listFilter: TorrentListFilter = .all
+    @State private var contentTorrent: TorrentItem?
 
     var body: some View {
         VStack(spacing: 0) {
             EngineStatusBar()
 
             List(selection: $selection) {
-                ForEach(coordinator.torrents) { torrent in
+                ForEach(filteredTorrents) { torrent in
                     TorrentRowView(torrent: torrent)
                         .contextMenu {
                             rowContextMenu(for: torrent)
@@ -27,6 +29,15 @@ struct ContentView: View {
             .overlay {
                 if coordinator.torrents.isEmpty {
                     EmptyStateView(showAddSheet: $showAddSheet)
+                } else if filteredTorrents.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.secondary)
+                        Text("当前筛选（\(listFilter.displayName)）下没有任务")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -39,6 +50,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSearchSheet) {
             SearchSheet()
+        }
+        .sheet(item: $contentTorrent) { torrent in
+            TorrentContentSheet(torrent: torrent)
         }
         .alert("删除任务", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
@@ -65,6 +79,25 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            Picker("筛选", selection: $listFilter) {
+                ForEach(TorrentListFilter.allCases) { filter in
+                    Text(filter.displayName).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 260)
+            .help("按状态筛选任务")
+
+            Button {
+                if selection.count == 1, let only = coordinator.torrents.first(where: { selection.contains($0.id) }) {
+                    contentTorrent = only
+                }
+            } label: {
+                Label("查看文件", systemImage: "folder")
+            }
+            .disabled(selection.count != 1)
+            .help("查看选中任务内的文件（需在文件面板中定位/打开）")
+
             Button {
                 showSearchSheet = true
             } label: {
@@ -118,6 +151,11 @@ struct ContentView: View {
         coordinator.torrents.map(\.queuePosition).max() ?? 0
     }
 
+    /// 按筛选条件过滤后的任务列表
+    private var filteredTorrents: [TorrentItem] {
+        coordinator.torrents.filter { listFilter.matches($0) }
+    }
+
     private func selectionHas(paused: Bool) -> Bool {
         coordinator.torrents
             .filter { selection.contains($0.id) }
@@ -156,6 +194,11 @@ struct ContentView: View {
             }
             .disabled(torrent.queuePosition >= maxQueuePosition)
         }
+
+        Button("查看文件…") {
+            contentTorrent = torrent
+        }
+        .disabled(!torrent.hasMetadata)
 
         Divider()
 

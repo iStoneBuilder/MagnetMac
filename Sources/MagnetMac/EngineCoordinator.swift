@@ -82,6 +82,25 @@ final class EngineCoordinator {
     var hasSearched = false
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
+    // MARK: 内容面板（任务内文件列表）
+
+    var contentFiles: [TorrentFileItem] = []
+    var contentError: String?
+    var isLoadingContent = false
+
+    /// 加载任务内文件列表（文件面板打开/刷新时调用）
+    func loadContent(for id: Int) async {
+        isLoadingContent = true
+        contentError = nil
+        defer { isLoadingContent = false }
+        do {
+            contentFiles = try await engine.torrentFiles(id: id)
+        } catch {
+            contentFiles = []
+            contentError = error.localizedDescription
+        }
+    }
+
     /// 当前聚合下载/上传速度（仅统计活动任务）；菜单栏与面板共用
     var activeSpeeds: (down: Int, up: Int) {
         torrents.reduce(into: (0, 0)) { result, torrent in

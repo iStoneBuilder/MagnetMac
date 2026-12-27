@@ -77,3 +77,82 @@ final class SearchCategoryTests: XCTestCase {
         XCTAssertEqual(SearchCategory.allCases.count, 5)
     }
 }
+
+final class TorrentFileItemTests: XCTestCase {
+    /// 真实 RPC 响应形状（2026-12-27 实测：files 自带 bytesCompleted，fileStats 提供 wanted）
+    func testParseFromRealResponseShape() throws {
+        let raw: [String: Any] = [
+            "id": 1,
+            "files": [
+                [
+                    "name": "You.Can.See.Everything.2026.1080p.WEBRip.mkv",
+                    "length": 2320887181,
+                    "bytesCompleted": 2320887181,
+                ],
+            ],
+            "fileStats": [
+                ["bytesCompleted": 2320887181, "priority": 0, "wanted": true],
+            ],
+        ]
+        let files = TorrentFileItem.parse(torrentRaw: raw)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(files[0].index, 0)
+        XCTAssertEqual(files[0].size, 2320887181)
+        XCTAssertEqual(files[0].completedBytes, 2320887181)
+        XCTAssertTrue(files[0].wanted)
+        XCTAssertTrue(files[0].isComplete)
+        XCTAssertEqual(files[0].displayName, "You.Can.See.Everything.2026.1080p.WEBRip.mkv")
+        XCTAssertEqual(files[0].absolutePath(in: "/Users/x/Downloads"),
+                       "/Users/x/Downloads/You.Can.See.Everything.2026.1080p.WEBRip.mkv")
+    }
+
+    func testParseNestedPathsAndUnwanted() throws {
+        let raw: [String: Any] = [
+            "files": [
+                ["name": "Sub/Dir", "length": 0, "bytesCompleted": 0],
+                ["name": "Sub/Dir/a.txt", "length": 100, "bytesCompleted": 40],
+            ],
+            "fileStats": [
+                ["wanted": true],
+                ["wanted": false],
+            ],
+        ]
+        let files = TorrentFileItem.parse(torrentRaw: raw)
+        XCTAssertEqual(files.count, 2)
+        XCTAssertEqual(files[1].depth, 2)  // Sub/Dir/a.txt 含 2 层目录
+        XCTAssertEqual(files[1].displayName, "a.txt")
+        XCTAssertFalse(files[1].wanted)
+        XCTAssertEqual(files[1].progress, 0.4, accuracy: 1e-9)
+    }
+
+    func testParseMissingFieldsReturnsEmpty() {
+        XCTAssertEqual(TorrentFileItem.parse(torrentRaw: ["id": 1]), [])
+    }
+}
+
+final class TorrentListFilterTests: XCTestCase {
+    private func item(status: TorrentStatus, progress: Double) -> TorrentItem {
+        TorrentItem(id: 1, name: "t", status: status, progress: progress)
+    }
+
+    func testMatches() {
+        let downloading = item(status: .downloading, progress: 0.5)
+        let seeding = item(status: .seeding, progress: 1.0)
+        let stopped = item(status: .stopped, progress: 0.2)
+        let checking = item(status: .checking, progress: 0.0)
+
+        XCTAssertTrue(TorrentListFilter.all.matches(downloading))
+        XCTAssertTrue(TorrentListFilter.active.matches(downloading))
+        XCTAssertTrue(TorrentListFilter.active.matches(checking))
+        XCTAssertFalse(TorrentListFilter.active.matches(seeding))
+        XCTAssertTrue(TorrentListFilter.seeding.matches(seeding))
+        XCTAssertFalse(TorrentListFilter.seeding.matches(downloading))
+        XCTAssertTrue(TorrentListFilter.completed.matches(seeding))
+        XCTAssertFalse(TorrentListFilter.completed.matches(downloading))
+        XCTAssertFalse(TorrentListFilter.completed.matches(stopped))
+    }
+
+    func testDisplayNames() {
+        XCTAssertEqual(TorrentListFilter.allCases.map(\.displayName), ["全部", "下载中", "做种中", "已完成"])
+    }
+}

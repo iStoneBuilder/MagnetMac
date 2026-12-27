@@ -32,6 +32,7 @@ final class MockEngine: TorrentEngine, @unchecked Sendable {
     func setSeedRatio(id: Int, limit: Double, enabled: Bool) async throws {
         seedRatioCalls.append((id, limit, enabled))
     }
+    func torrentFiles(id: Int) async throws -> [TorrentFileItem] { [] }
     func torrents() async throws -> [TorrentItem] { torrents }
     func sessionSettings() async throws -> SessionSettings { SessionSettings() }
     func updateSessionSettings(_ settings: SessionSettings) async throws {}
