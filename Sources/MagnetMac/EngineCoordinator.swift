@@ -66,6 +66,10 @@ final class EngineCoordinator {
     private(set) var engineState: EngineState = .stopped
     /// 任务快照列表
     private(set) var torrents: [TorrentItem] = []
+    /// 直链下载任务快照（内置 URLSession 下载器）
+    private(set) var directTasks: [HTTPDownloadItem] = []
+    /// 直链下载器（Range 续传；下载目录与 BT 任务统一）
+    let directManager = DirectDownloadManager()
     /// 会话统计
     private(set) var sessionStats: SessionStats?
     /// 最近一次错误（引擎启动失败 / 操作失败 / 轮询失败）
@@ -122,11 +126,15 @@ final class EngineCoordinator {
 
     /// 当前聚合下载/上传速度（仅统计活动任务）；菜单栏与面板共用
     var activeSpeeds: (down: Int, up: Int) {
-        torrents.reduce(into: (0, 0)) { result, torrent in
-            guard torrent.status.isActive else { return }
+        var result = (down: 0, up: 0)
+        for torrent in torrents where torrent.status.isActive {
             result.down += torrent.rateDownload
             result.up += torrent.rateUpload
         }
+        // 直链任务速度并入聚合（菜单栏/状态栏共用）
+        result.down += directTasks.filter { $0.state == .running }
+            .reduce(0) { $0 + Int($1.speedBytesPerSec) }
+        return result
     }
 
     // MARK: 内部
@@ -149,6 +157,12 @@ final class EngineCoordinator {
         self.settings = settings
         self.engine = engine
         self.scheduler = ScheduleScheduler(engine: engine, rule: settings.scheduleRule)
+        // 直链下载器接线：下载目录统一 + 状态回调 + 恢复持久化任务
+        directManager.downloadDirectory = settings.downloadDirectory
+        directManager.onChange = { [weak self] items in
+            self?.directTasks = items
+        }
+        directManager.load()
         DaemonQuitGuard.current = self.quitGuard
         installTermSignalHandler()
 
@@ -214,6 +228,7 @@ final class EngineCoordinator {
         do {
             var current = try await engine.sessionSettings()
             current.downloadDir = settings.downloadDirectory
+            directManager.downloadDirectory = settings.downloadDirectory
             current.speedLimitDownEnabled = settings.speedLimitDownEnabled
             current.speedLimitDownKBps = settings.speedLimitDownKBps
             current.speedLimitUpEnabled = settings.speedLimitUpEnabled

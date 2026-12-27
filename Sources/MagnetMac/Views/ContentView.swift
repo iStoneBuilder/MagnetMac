@@ -5,7 +5,7 @@ import MagnetMacCore
 
 struct ContentView: View {
     @Environment(EngineCoordinator.self) private var coordinator
-    @State private var selection = Set<Int>()
+    @State private var selection = Set<String>()   // 统一 id（bt-/direct- 前缀）
     @State private var showAddSheet = false
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
@@ -31,21 +31,21 @@ struct ContentView: View {
             EngineStatusBar()
 
             List(selection: $selection) {
-                ForEach(filteredTorrents) { torrent in
-                    TorrentRowView(torrent: torrent) {
-                        selection = [torrent.id]
+                ForEach(filteredUnified) { unified in
+                    TorrentRowView(unified: unified) {
+                        selection = [unified.id]
                         showDeleteConfirm = true
                     }
                     .contextMenu {
-                        rowContextMenu(for: torrent)
+                        rowContextMenu(for: unified)
                     }
                 }
             }
             .listStyle(.inset)
             .overlay {
-                if coordinator.torrents.isEmpty {
+                if coordinator.torrents.isEmpty && coordinator.directTasks.isEmpty {
                     EmptyStateView(showAddSheet: $showAddSheet)
-                } else if filteredTorrents.isEmpty {
+                } else if filteredUnified.isEmpty {
                     VStack(spacing: 6) {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                             .font(.system(size: 32))
@@ -80,13 +80,13 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
             Button("仅移除任务") {
                 Task {
-                    await coordinator.remove(Array(selection), deleteFiles: false)
+                    await coordinator.removeUnified(Array(selection), deleteFiles: false)
                     selection.removeAll()
                 }
             }
             Button("移除并删除文件", role: .destructive) {
                 Task {
-                    await coordinator.remove(Array(selection), deleteFiles: true)
+                    await coordinator.removeUnified(Array(selection), deleteFiles: true)
                     selection.removeAll()
                 }
             }
@@ -111,13 +111,15 @@ struct ContentView: View {
             .help("按状态筛选任务")
 
             Button {
-                if selection.count == 1, let only = coordinator.torrents.first(where: { selection.contains($0.id) }) {
-                    contentTorrent = only
+                if selection.count == 1,
+                   case .bt(let torrent)? = selectedUnified.first, torrent.hasMetadata {
+                    contentTorrent = torrent
                 }
             } label: {
                 Label("查看文件", systemImage: "folder")
             }
-            .disabled(selection.count != 1)
+            .disabled(selection.count != 1
+                      || selectedUnified.first.map { $0.kindLabel != "BT" } ?? true)
             .help("查看选中任务内的文件（需在文件面板中定位/打开）")
 
             Button {
@@ -133,11 +135,11 @@ struct ContentView: View {
             } label: {
                 Label("添加任务", systemImage: "plus")
             }
-            .help("添加磁力链接或 .torrent 文件")
+            .help("添加磁力链接、http(s) 直链或 .torrent 文件")
             .keyboardShortcut("n", modifiers: .command)
 
             Button {
-                Task { await coordinator.resume(Array(selection)) }
+                Task { await coordinator.resumeUnified(Array(selection)) }
             } label: {
                 Label("继续", systemImage: "play")
             }
@@ -145,7 +147,7 @@ struct ContentView: View {
             .help("继续选中的任务")
 
             Button {
-                Task { await coordinator.pause(Array(selection)) }
+                Task { await coordinator.pauseUnified(Array(selection)) }
             } label: {
                 Label("暂停", systemImage: "pause")
             }
@@ -173,18 +175,50 @@ struct ContentView: View {
         coordinator.torrents.map(\.queuePosition).max() ?? 0
     }
 
-    /// 按筛选条件过滤后的任务列表
-    private var filteredTorrents: [TorrentItem] {
-        coordinator.torrents.filter { listFilter.matches($0) }
+    /// 按筛选条件过滤后的统一列表（BT + 直链）
+    private var filteredUnified: [UnifiedDownload] {
+        coordinator.unifiedTorrents.filter { listFilter.matches($0) }
+    }
+
+    private var selectedUnified: [UnifiedDownload] {
+        coordinator.unifiedTorrents.filter { selection.contains($0.id) }
     }
 
     private func selectionHas(paused: Bool) -> Bool {
-        coordinator.torrents
-            .filter { selection.contains($0.id) }
-            .contains { $0.status.isPaused == paused }
+        selectedUnified.contains { unified in
+            paused ? unified.displayStatus == .paused
+                   : unified.displayStatus == .downloading || unified.displayStatus == .checking
+        }
     }
 
     // MARK: 行右键菜单
+
+    @ViewBuilder
+    private func rowContextMenu(for unified: UnifiedDownload) -> some View {
+        switch unified {
+        case .bt(let torrent):
+            rowContextMenu(for: torrent)
+        case .direct(let item):
+            if item.state == .paused || item.state == .failed {
+                Button("继续") {
+                    Task { await coordinator.resumeUnified([unified.id]) }
+                }
+            } else if item.state == .running {
+                Button("暂停") {
+                    Task { await coordinator.pauseUnified([unified.id]) }
+                }
+            }
+            Button("打开保存目录") {
+                let dir = (item.path as NSString).deletingLastPathComponent
+                NSWorkspace.shared.open(URL(fileURLWithPath: dir))
+            }
+            Divider()
+            Button("删除…", role: .destructive) {
+                selection = [unified.id]
+                showDeleteConfirm = true
+            }
+        }
+    }
 
     @ViewBuilder
     private func rowContextMenu(for torrent: TorrentItem) -> some View {
@@ -243,7 +277,7 @@ struct ContentView: View {
         Divider()
 
         Button("删除…", role: .destructive) {
-            selection = [torrent.id]
+            selection = ["bt-\(torrent.id)"]
             showDeleteConfirm = true
         }
     }
@@ -266,7 +300,7 @@ struct EmptyStateView: View {
                 .foregroundStyle(.secondary)
             Text("暂无下载任务")
                 .font(.headline)
-            Text("添加磁力链接或 .torrent 文件开始下载；\n也可以直接在浏览器里点磁力链接唤起本应用。")
+            Text("添加磁力链接、http(s) 直链或 .torrent 文件开始下载；\n也可以直接在浏览器里点磁力链接唤起本应用。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

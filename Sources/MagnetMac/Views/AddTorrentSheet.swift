@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import MagnetMacCore
 
-/// 添加任务面板：粘贴磁力链接 / 选择 .torrent 文件
+/// 添加任务面板：同一入口粘贴 磁力链接 / http(s) 直链 / .torrent 路径，自动识别类型
 struct AddTorrentSheet: View {
     @Environment(EngineCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
@@ -15,9 +15,9 @@ struct AddTorrentSheet: View {
             Text("添加下载任务")
                 .font(.headline)
 
-            Text("粘贴磁力链接（magnet:?xt=...）：")
+            Text("粘贴磁力链接（magnet:?xt=…）、http(s) 直链，或 .torrent 文件路径：")
                 .font(.subheadline)
-            TextField("magnet:?xt=urn:btih:…", text: $magnetText)
+            TextField("magnet:?… / https://… / /path/to/file.torrent", text: $magnetText)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(submitMagnet)
 
@@ -51,15 +51,27 @@ struct AddTorrentSheet: View {
     private func submitMagnet() {
         let text = magnetText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        switch MagnetLink.parse(text) {
-        case .success:
-            validationError = nil
-            Task {
+        // 自动识别类型：磁力 / 直链 / .torrent 路径
+        guard let kind = AddSourceDetector.detect(text) else {
+            validationError = "无法识别的链接类型（支持 magnet:? / http(s):// / .torrent 路径）"
+            return
+        }
+        validationError = nil
+        Task {
+            switch kind {
+            case .magnet:
+                let result = await MagnetLink.parse(text)
+                if case .failure(let err) = result {
+                    validationError = "磁力链接无效：\(err.reason)"
+                    return
+                }
                 await coordinator.addMagnet(text)
-                dismiss()
+            case .directURL:
+                coordinator.addDirect(urlString: text)
+            case .torrentFile:
+                await coordinator.addTorrentFile(URL(fileURLWithPath: text))
             }
-        case .failure(let err):
-            validationError = "磁力链接无效：\(err.reason)"
+            dismiss()
         }
     }
 

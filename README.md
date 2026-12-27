@@ -134,6 +134,22 @@ swift test
 ./build/EngineSmoke search ubuntu
 ```
 
+## 直链下载（http/https）
+
+与 BT/磁力并列的第二种下载类型，**内置 URLSession 下载器**实现（不新增 daemon）：
+
+- **同一入口添加**：添加窗粘贴框自动识别 磁力（magnet:?）/ http(s) 直链 / .torrent 路径
+- **统一列表**：直链与 BT 任务混排同一列表，行内以「直链 / BT」徽章与图标区分；
+  进度/速度/剩余时间/暂停/继续/删除/筛选 全部通用
+- **断点续传**：部分文件以 `<name>.part` 落盘；暂停/崩溃后继续时从 `.part` 当前大小
+  发 `Range: bytes=N-` 请求（206 追加写、200 重写、其它状态码报错）；完成后改名落盘
+- **下载目录统一**：与 BT 任务共用设置里的下载目录
+- **持久化**：任务清单存支持目录 `direct-tasks.json`；重启后未完成任务恢复为「已暂停」
+  （不自动续传，避免启动惊群），手动继续即从 .part 续传
+- **文件名**：取 URL 末段并 percent-decode；无有效末段回退 `download-<epoch>`；
+  同名冲突自动加 `(n)` 后缀
+- 无头验收：`EngineSmoke direct <url> <dir> [--pause-after <sec>]`（含暂停→续传演练）
+
 ## 已知限制与路线图
 
 已知限制：

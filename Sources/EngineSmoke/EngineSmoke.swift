@@ -10,6 +10,59 @@ import MagnetMacCore
 ///                   [--timeout 秒] [--settle 秒] [--delete-data]
 @main
 struct EngineSmoke {
+    /// 直链下载无头验收：direct <url> <dir> [--pause-after <sec>]
+    /// 演练：添加 → 下载 → 到点暂停（保留 .part）→ 2 秒后 Range 续传 → 完成改名
+    @MainActor
+    static func runDirect(args: [String]) async {
+        guard let url = args.first, let dir = args.dropFirst().first else {
+            print("用法：EngineSmoke direct <url> <dir> [--pause-after <sec>]")
+            return
+        }
+        var pauseAfter: Double?
+        if let i = args.firstIndex(of: "--pause-after"), i + 1 < args.count {
+            pauseAfter = Double(args[i + 1])
+        }
+        let manager = DirectDownloadManager()
+        manager.downloadDirectory = dir
+        guard let item = manager.add(urlString: url) else {
+            print("URL 无效：\(url)")
+            return
+        }
+        print("added: \(item.filename) → \(item.path)")
+        let start = Date()
+        var pausedOnce = false
+        var lastPrint = Date.distantPast
+        while Date().timeIntervalSince(start) < 90 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard let cur = manager.items.first(where: { $0.id == item.id }) else { break }
+            let now = Date()
+            if now.timeIntervalSince(lastPrint) > 1 {
+                lastPrint = now
+                print(String(format: "[%.1fs] state=%@ %.1f%% speed=%.0f B/s %ld/%ld",
+                             now.timeIntervalSince(start), cur.state.rawValue, cur.progress * 100,
+                             cur.speedBytesPerSec, cur.downloadedBytes, cur.totalBytes))
+            }
+            if let pauseAfter, !pausedOnce, cur.state == .running,
+               now.timeIntervalSince(start) > pauseAfter {
+                print("--pause-after 到点：暂停（保留 .part）")
+                manager.pause(item.id)
+                pausedOnce = true
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                print("续传：从 .part 大小发 Range 请求")
+                manager.resume(item.id)
+            }
+            if cur.state == .completed || cur.state == .failed { break }
+        }
+        guard let final = manager.items.first(where: { $0.id == item.id }) else {
+            print("final: gone")
+            return
+        }
+        let fm = FileManager.default
+        print("final state: \(final.state.rawValue)")
+        print("final exists: \(fm.fileExists(atPath: final.path)), part exists: \(fm.fileExists(atPath: final.partPath))")
+        if final.state == .failed { print("error: \(final.errorString)") }
+    }
+
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
         guard let command = args.first else {
@@ -23,6 +76,9 @@ struct EngineSmoke {
         case "search":
             let query = args.dropFirst().joined(separator: " ")
             exit(await runSearch(query: query))
+        case "direct":
+            await runDirect(args: Array(args.dropFirst()))
+            exit(0)
         case "e2e":
             let options = E2EOptions(args: Array(args.dropFirst()))
             guard options.magnet != nil else {
@@ -49,6 +105,8 @@ struct EngineSmoke {
           diagnose                          检查 daemon 可执行文件、端口、目录
           search <关键词>                    验证内置搜索源（The Pirate Bay）
           e2e --magnet <url> [选项]          完整磁力链接下载流程验收
+  direct <url> <dir> [--pause-after <sec>]
+                                      直链下载无头验收（暂停/Range 续传演练）
 
         e2e 选项：
           --download-dir <dir>   下载目录（默认 /tmp/magnetmac-e2e/downloads）
