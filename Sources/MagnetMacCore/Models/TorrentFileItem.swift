@@ -98,10 +98,12 @@ public enum TorrentListFilter: String, CaseIterable, Identifiable, Sendable {
     public func matches(_ item: TorrentItem) -> Bool {
         switch self {
         case .active:
+            // 「下载中」= 工作视图：未完成任务（含已暂停，便于恢复）
+            guard item.progress < 0.999 else { return false }
             switch item.status {
-            case .checking, .checkWait, .downloading, .downloadWait:
+            case .checking, .checkWait, .downloading, .downloadWait, .stopped:
                 return true
-            default:
+            case .seeding, .seedWait:
                 return false
             }
         case .completed:

@@ -4,6 +4,8 @@ import MagnetMacCore
 /// 下载任务行：名称、状态、进度、速度、peer 数、大小、ETA
 struct TorrentRowView: View {
     let torrent: TorrentItem
+    /// 行内删除按钮回调（ ContentView 负责确认弹窗）
+    var onDelete: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -12,7 +14,14 @@ struct TorrentRowView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
-                StatusBadge(status: torrent.status)
+                StatusBadge(display: TorrentDisplayStatus.resolve(torrent))
+                if let onDelete {
+                    Button(role: .destructive, action: onDelete) {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("从列表删除该任务")
+                }
             }
 
             if torrent.hasMetadata {
@@ -78,12 +87,12 @@ struct TorrentRowView: View {
     }
 }
 
-/// 状态徽标
+/// 状态徽标（展示状态口径，见 TorrentDisplayStatus）
 struct StatusBadge: View {
-    let status: TorrentStatus
+    let display: TorrentDisplayStatus
 
     var body: some View {
-        Text(status.displayName)
+        Text(display.displayName)
             .font(.caption2)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
@@ -92,12 +101,13 @@ struct StatusBadge: View {
     }
 
     private var tint: Color {
-        switch status {
+        switch display {
         case .downloading: return .blue
-        case .seeding: return .green
-        case .checking, .checkWait: return .orange
-        case .downloadWait, .seedWait: return .secondary
-        case .stopped: return .gray
+        case .seeding: return .mint
+        case .completed: return .green
+        case .checking: return .orange
+        case .waiting, .paused: return .secondary
+        case .error: return .red
         }
     }
 }

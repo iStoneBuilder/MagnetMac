@@ -141,18 +141,61 @@ final class TorrentListFilterTests: XCTestCase {
         let stopped = item(status: .stopped, progress: 0.2)
         let checking = item(status: .checking, progress: 0.0)
 
+        let stoppedCompleted = item(status: .stopped, progress: 1.0)
+
         XCTAssertTrue(TorrentListFilter.active.matches(downloading))
         XCTAssertTrue(TorrentListFilter.active.matches(checking))
         XCTAssertFalse(TorrentListFilter.active.matches(seeding))
-        XCTAssertFalse(TorrentListFilter.active.matches(stopped))
+        // 已暂停的未完成任务归入「下载中」工作视图（便于恢复）
+        XCTAssertTrue(TorrentListFilter.active.matches(stopped))
+        // 已完成（含被引擎停止做种的）归入「已完成」视图
         XCTAssertTrue(TorrentListFilter.completed.matches(seeding))
+        XCTAssertTrue(TorrentListFilter.completed.matches(stoppedCompleted))
         XCTAssertFalse(TorrentListFilter.completed.matches(downloading))
         XCTAssertFalse(TorrentListFilter.completed.matches(stopped))
+        XCTAssertFalse(TorrentListFilter.active.matches(stoppedCompleted))
     }
 
     func testDisplayNames() {
         // 本机禁做种策略：只保留 下载中 / 已完成 两档
         XCTAssertEqual(TorrentListFilter.allCases.map(\.displayName), ["下载中", "已完成"])
+    }
+}
+
+final class TorrentDisplayStatusTests: XCTestCase {
+    /// 用户反馈核心场景：已完成+被引擎停止 → 显示「已完成」而非「已暂停」
+    func testCompletedStoppedShowsCompletedNotPaused() {
+        let item = TorrentItem(id: 1, name: "t", status: .stopped, progress: 1.0)
+        XCTAssertEqual(TorrentDisplayStatus.resolve(item), .completed)
+        XCTAssertEqual(TorrentDisplayStatus.resolve(item).displayName, "已完成")
+    }
+
+    func testCompletedSeedingShowsSeeding() {
+        let item = TorrentItem(id: 1, name: "t", status: .seeding, progress: 1.0)
+        XCTAssertEqual(TorrentDisplayStatus.resolve(item), .seeding)
+    }
+
+    func testPausedInProgressShowsPaused() {
+        let item = TorrentItem(id: 1, name: "t", status: .stopped, progress: 0.3)
+        XCTAssertEqual(TorrentDisplayStatus.resolve(item), .paused)
+    }
+
+    func testErrorTakesPriority() {
+        var item = TorrentItem(id: 1, name: "t", status: .stopped, progress: 1.0)
+        item.errorCode = 3
+        item.errorString = "tracker error"
+        XCTAssertEqual(TorrentDisplayStatus.resolve(item), .error)
+    }
+
+    func testDownloadingAndChecking() {
+        XCTAssertEqual(
+            TorrentDisplayStatus.resolve(TorrentItem(id: 1, name: "a", status: .downloading, progress: 0.1)),
+            .downloading
+        )
+        XCTAssertEqual(
+            TorrentDisplayStatus.resolve(TorrentItem(id: 1, name: "b", status: .checking, progress: 0)),
+            .checking
+        )
     }
 }
 

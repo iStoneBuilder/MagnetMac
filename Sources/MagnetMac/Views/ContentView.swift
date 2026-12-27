@@ -10,7 +10,19 @@ struct ContentView: View {
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
     @State private var showSearchSheet = false
-    @State private var listFilter: TorrentListFilter = .active
+    /// 列表筛选持久化（重启保持上次选择）
+    @AppStorage("torrentListFilter") private var filterRaw: String = TorrentListFilter.active.rawValue
+
+    private var listFilter: TorrentListFilter {
+        TorrentListFilter(rawValue: filterRaw) ?? .active
+    }
+
+    private var listFilterBinding: Binding<TorrentListFilter> {
+        Binding(
+            get: { listFilter },
+            set: { filterRaw = $0.rawValue }
+        )
+    }
     @State private var contentTorrent: TorrentItem?
 
     var body: some View {
@@ -19,10 +31,13 @@ struct ContentView: View {
 
             List(selection: $selection) {
                 ForEach(filteredTorrents) { torrent in
-                    TorrentRowView(torrent: torrent)
-                        .contextMenu {
-                            rowContextMenu(for: torrent)
-                        }
+                    TorrentRowView(torrent: torrent) {
+                        selection = [torrent.id]
+                        showDeleteConfirm = true
+                    }
+                    .contextMenu {
+                        rowContextMenu(for: torrent)
+                    }
                 }
             }
             .listStyle(.inset)
@@ -79,7 +94,7 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Picker("筛选", selection: $listFilter) {
+            Picker("筛选", selection: listFilterBinding) {
                 ForEach(TorrentListFilter.allCases) { filter in
                     Text(filter.displayName).tag(filter)
                 }
