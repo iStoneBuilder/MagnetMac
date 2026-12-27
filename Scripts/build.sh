@@ -56,9 +56,13 @@ chmod +x "$APP/Contents/MacOS/MagnetMac"
 # Info.plist / PkgInfo
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 
-# 应用图标（Resources/AppIcon.icns；由 Scripts/make-icon.swift 生成）
+# 应用图标（Resources/AppIcon.icns 亮色 + AppIconDark.icns 暗色运行时切换；
+# 由 Scripts/make-icon.swift 生成，变体 i / k）
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
     cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
+if [ -f "$ROOT/Resources/AppIconDark.icns" ]; then
+    cp "$ROOT/Resources/AppIconDark.icns" "$APP/Contents/Resources/AppIconDark.icns"
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

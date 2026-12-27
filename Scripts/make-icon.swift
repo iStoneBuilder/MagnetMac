@@ -18,6 +18,7 @@
 //   h = 精修稿·渐变光感：深 navy 渐变 + 琥珀渐变高光闪电箭头 + 速度线 + 斜切
 //   i = 参考稿·玻璃蓝 link+下载箭头 + 放射光线（无文档形状，当前采用）
 //   j = 参考稿备选：更深蓝 + 更密光线
+//   k = i 稿暗色优化变体（运行时暗黑模式 Dock 图标用）
 // 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
 
 import CoreGraphics
@@ -48,6 +49,8 @@ enum Variant: String {
     case i
     /// j = 参考稿备选：更深的蓝 + 更密光线
     case j
+    /// k = i 稿的暗色优化变体：深navy底 + 高对比亮蓝母题（运行时暗黑模式用）
+    case k
 }
 
 struct IconStyle {
@@ -151,6 +154,15 @@ let styles: [Variant: IconStyle] = [
         arrow: CGColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1),
         highlightAlpha: 0.0
     ),
+    .k: IconStyle(
+        bgTop: CGColor(red: 0.04, green: 0.06, blue: 0.16, alpha: 1),      // deep navy
+        bgBottom: CGColor(red: 0.10, green: 0.14, blue: 0.42, alpha: 1),
+        bodyTop: CGColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1),     // bright sky
+        bodyBottom: CGColor(red: 0.15, green: 0.40, blue: 0.95, alpha: 1),
+        tip: CGColor(red: 0.35, green: 0.55, blue: 0.98, alpha: 1),         // rays(暗底低对比)
+        arrow: CGColor(red: 0.55, green: 0.80, blue: 1.00, alpha: 1),
+        highlightAlpha: 0.0
+    ),
 ]
 
 /// 在 1024 坐标系内绘制（调用方通过 CGContext scale 适配任意尺寸）
@@ -184,8 +196,8 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
     }
     ctx.restoreGState()
 
-    // i/j 变体：参考稿·玻璃蓝 link+下载箭头 + 放射光线（无文档形状）
-    if variant == .i || variant == .j {
+    // i/j/k 变体：参考稿·玻璃蓝 link+下载箭头 + 放射光线（无文档形状；k 为暗色优化）
+    if variant == .i || variant == .j || variant == .k {
         drawGlassLinkArrow(variant: variant, style: style, ctx: ctx)
         ctx.restoreGState()
         return
@@ -291,7 +303,15 @@ func roundedPolygonPath(_ pts: [CGPoint], radius r: CGFloat) -> CGMutablePath {
 func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
     let cx: CGFloat = 512, cy: CGFloat = 512
     let rayCount = variant == .j ? 24 : 18
-    let rayAlpha: CGFloat = variant == .j ? 0.5 : 0.38
+    let rayAlpha: CGFloat = variant == .j ? 0.5 : (variant == .k ? 0.22 : 0.38)
+    // 暗色优化：互锁 halo 用深底色调（白 halo 在暗底会发白）、高光/描边/柔光降 alpha
+    let dark = variant == .k
+    let haloColor = dark
+        ? CGColor(red: 0.04, green: 0.06, blue: 0.16, alpha: 0.95)
+        : CGColor(red: 1, green: 1, blue: 1, alpha: 0.95)
+    let glossAlpha: CGFloat = dark ? 0.55 : 0.85
+    let rimAlpha: CGFloat = dark ? 0.55 : 0.90
+    let glowAlpha: CGFloat = dark ? 0.18 : 0.55
 
     // ---- 放射光线（速度/能量）----
     ctx.saveGState()
@@ -316,7 +336,7 @@ func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
     }
     // 中心柔光
     let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                          colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.55),
+                          colors: [CGColor(red: 1, green: 1, blue: 1, alpha: glowAlpha),
                                    CGColor(red: 1, green: 1, blue: 1, alpha: 0)] as CFArray,
                           locations: [0, 1])!
     ctx.drawRadialGradient(glow, startCenter: CGPoint(x: cx, y: cy + 60), startRadius: 0,
@@ -341,7 +361,7 @@ func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
         ctx.addPath(path)
         ctx.clip()
         let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                           colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.85),
+                           colors: [CGColor(red: 1, green: 1, blue: 1, alpha: glossAlpha),
                                     CGColor(red: 1, green: 1, blue: 1, alpha: 0.05)] as CFArray,
                            locations: [0, 1])!
         ctx.drawLinearGradient(g, start: CGPoint(x: cx, y: topY), end: CGPoint(x: cx, y: bottomY),
@@ -391,7 +411,7 @@ func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
     }
 
     // 互锁绘制顺序：A halo → B halo → A 环 → B 环 → 箭头（箭头压在最前，参考图式层叠）
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.95))
+    ctx.setStrokeColor(haloColor)
     ctx.setLineWidth(84)
     ctx.addPath(linkA); ctx.strokePath()
     ctx.addPath(linkB); ctx.strokePath()
@@ -402,7 +422,7 @@ func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
     fillMotif(arrow)
     glossOnClip(arrow, topY: 560, bottomY: 330)
     ctx.addPath(arrow)
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: rimAlpha))
     ctx.setLineWidth(14)
     ctx.strokePath()
 }

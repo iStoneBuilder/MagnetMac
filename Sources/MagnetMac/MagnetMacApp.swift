@@ -99,6 +99,7 @@ struct MagnetMacApp: App {
                 .task {
                     await coordinator.bootstrap()
                     openSettingsWindowIfRequested()
+                    AppIconAppearanceSwitcher.install()
                 }
         }
         .defaultSize(width: 880, height: 560)
