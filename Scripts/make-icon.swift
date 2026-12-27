@@ -14,6 +14,8 @@
 //   d = 闪电+下方箭头（备选摆法）：青蓝渐变 + 白闪电 + 琥珀箭头
 //   e = 草图稿：单笔画闪电+底部弯成下载箭头（描边风格），靛紫渐变 + 白线
 //   f = 草图稿备选配色：深 navy 渐变 + 琥珀线
+//   g = 精修稿·实心粗体（当前采用）：品牌靛紫渐变 + 实心白闪电箭头 + 速度线 + 斜切
+//   h = 精修稿·渐变光感：深 navy 渐变 + 琥珀渐变高光闪电箭头 + 速度线 + 斜切
 // 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
 
 import CoreGraphics
@@ -36,6 +38,10 @@ enum Variant: String {
     case e
     /// f = 草图稿备选配色：深navy渐变 + 琥珀色描边
     case f
+    /// g = 精修稿·实心粗体：品牌靛紫渐变徽章 + 实心白色闪电箭头 + 速度线（采用）
+    case g
+    /// h = 精修稿·渐变光感：深 navy 徽章 + 琥珀渐变+高光闪电箭头 + 速度线
+    case h
 }
 
 struct IconStyle {
@@ -103,6 +109,24 @@ let styles: [Variant: IconStyle] = [
         arrow: CGColor(red: 0.98, green: 0.75, blue: 0.14, alpha: 1), // amber stroke
         highlightAlpha: 0.08
     ),
+    .g: IconStyle(
+        bgTop: CGColor(red: 0.26, green: 0.22, blue: 0.78, alpha: 1),
+        bgBottom: CGColor(red: 0.55, green: 0.20, blue: 0.88, alpha: 1),
+        bodyTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        bodyBottom: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        tip: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),
+        arrow: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1), // 实心字形
+        highlightAlpha: 0.10
+    ),
+    .h: IconStyle(
+        bgTop: CGColor(red: 0.10, green: 0.09, blue: 0.22, alpha: 1), // deep navy
+        bgBottom: CGColor(red: 0.19, green: 0.18, blue: 0.55, alpha: 1),
+        bodyTop: CGColor(red: 0.99, green: 0.83, blue: 0.30, alpha: 1), // amber light
+        bodyBottom: CGColor(red: 0.95, green: 0.58, blue: 0.08, alpha: 1), // amber deep
+        tip: CGColor(red: 0.99, green: 0.83, blue: 0.30, alpha: 1),
+        arrow: CGColor(red: 0.99, green: 0.83, blue: 0.30, alpha: 1),
+        highlightAlpha: 0.08
+    ),
 ]
 
 /// 在 1024 坐标系内绘制（调用方通过 CGContext scale 适配任意尺寸）
@@ -135,6 +159,13 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
                                options: [.drawsAfterEndLocation])
     }
     ctx.restoreGState()
+
+    // g/h 变体：精修稿·粗壮几何闪电+实心箭头+速度线（斜切制造速度感）
+    if variant == .g || variant == .h {
+        drawBoldLightning(variant: variant, style: style, ctx: ctx)
+        ctx.restoreGState()
+        return
+    }
 
     // e/f 变体：草图单笔画闪电+底部箭头（描边风格）
     if variant == .e || variant == .f {
@@ -198,6 +229,103 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
     ctx.addPath(arrow)
     ctx.fillPath()
 
+    ctx.restoreGState()
+}
+
+/// 精修稿（g/h）：保留「单笔画闪电尾端弯成向下箭头」的一笔构图，但改为成品级
+/// 粗壮几何形体：粗描边主笔（150/1024）+ 实心三角箭头 + 两道速度线 + 整体斜切
+/// （italic shear ≈8°）制造加速度感。g=实心白形；h=琥珀渐变+顶部高光光感。
+func drawBoldLightning(variant: Variant, style: IconStyle, ctx: CGContext) {
+    ctx.saveGState()
+    // 斜切：x' = x + 0.14y（顶部右倾，速度/加速度感）
+    ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0.14, d: 1, tx: -0.14 * 512, ty: 0))
+    // 居中补偿（斜切+速度线使形心偏左）
+    ctx.translateBy(x: 40, y: 0)
+
+    let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                          colors: [style.bodyTop, style.bodyBottom] as CFArray,
+                          locations: [0, 1])!
+
+    // 主笔中心线：顶起笔 → 左下斜折 → 右上折返 → 长尾弯向箭尖
+    let spine = CGMutablePath()
+    spine.move(to: CGPoint(x: 572, y: 820))
+    spine.addLine(to: CGPoint(x: 402, y: 485))
+    spine.addLine(to: CGPoint(x: 632, y: 555))
+    spine.addCurve(to: CGPoint(x: 512, y: 230),
+                   control1: CGPoint(x: 580, y: 360),
+                   control2: CGPoint(x: 522, y: 265))
+
+    // 实心三角箭头（尾端即箭杆，箭头明确朝下=下载）
+    let head = CGMutablePath()
+    head.move(to: CGPoint(x: 512, y: 150))
+    head.addLine(to: CGPoint(x: 362, y: 305))
+    head.addLine(to: CGPoint(x: 662, y: 305))
+    head.closeSubpath()
+
+    // 速度线（拖曳在闪电首笔斜上方、贴近主体，与运动方向相反=速度感）
+    let slash1 = CGMutablePath()
+    slash1.move(to: CGPoint(x: 300, y: 742))
+    slash1.addLine(to: CGPoint(x: 362, y: 620))
+    let slash2 = CGMutablePath()
+    slash2.move(to: CGPoint(x: 258, y: 600))
+    slash2.addLine(to: CGPoint(x: 300, y: 518))
+
+    func fillGlyph(colorOrGradient: CGColor?) {
+        if let colorOrGradient {
+            // 实心：主笔描边转轮廓后填充（保证与三角同色系无缝）
+            ctx.addPath(spine)
+            ctx.setLineWidth(150)
+            ctx.replacePathWithStrokedPath()
+            ctx.setFillColor(colorOrGradient)
+            ctx.fillPath()
+            ctx.addPath(head)
+            ctx.setFillColor(colorOrGradient)
+            ctx.fillPath()
+        } else {
+            // 渐变：先裁剪到字形轮廓（描边轮廓 ∪ 三角），再铺渐变——避免铺满徽章；
+            // saveGState/restore 必须包住 clip，否则会泄漏到速度线等后续绘制
+            ctx.saveGState()
+            ctx.addPath(spine)
+            ctx.setLineWidth(150)
+            ctx.replacePathWithStrokedPath()
+            ctx.addPath(head)
+            ctx.clip()
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 870),
+                                   end: CGPoint(x: 512, y: 150),
+                                   options: [.drawsAfterEndLocation])
+            ctx.restoreGState()
+        }
+    }
+
+    if variant == .g {
+        fillGlyph(colorOrGradient: style.arrow)
+        ctx.setStrokeColor(style.arrow)
+    } else {
+        fillGlyph(colorOrGradient: nil)
+        // 光感：顶部 35% 区域叠白色高光
+        ctx.saveGState()
+        ctx.addPath(spine)
+        ctx.setLineWidth(150)
+        ctx.replacePathWithStrokedPath()
+        ctx.addPath(head)
+        ctx.clip()
+        let hl = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                            colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.30),
+                                     CGColor(red: 1, green: 1, blue: 1, alpha: 0)] as CFArray,
+                            locations: [0, 1])!
+        ctx.drawLinearGradient(hl, start: CGPoint(x: 512, y: 900), end: CGPoint(x: 512, y: 480),
+                               options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+        ctx.setStrokeColor(style.tip)
+    }
+
+    ctx.setLineWidth(56)
+    ctx.setLineCap(.round)
+    ctx.addPath(slash1)
+    ctx.strokePath()
+    ctx.setLineWidth(44)
+    ctx.addPath(slash2)
+    ctx.strokePath()
     ctx.restoreGState()
 }
 
