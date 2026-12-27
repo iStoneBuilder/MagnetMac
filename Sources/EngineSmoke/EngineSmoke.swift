@@ -20,6 +20,9 @@ struct EngineSmoke {
         switch command {
         case "diagnose":
             exit(await runDiagnose(args: Array(args.dropFirst())))
+        case "search":
+            let query = args.dropFirst().joined(separator: " ")
+            exit(await runSearch(query: query))
         case "e2e":
             let options = E2EOptions(args: Array(args.dropFirst()))
             guard options.magnet != nil else {
@@ -44,6 +47,7 @@ struct EngineSmoke {
 
         命令：
           diagnose                          检查 daemon 可执行文件、端口、目录
+          search <关键词>                    验证内置搜索源（The Pirate Bay）
           e2e --magnet <url> [选项]          完整磁力链接下载流程验收
 
         e2e 选项：
@@ -121,6 +125,27 @@ func runDiagnose(args: [String]) async -> Int32 {
 
     print("== 诊断完成 ==")
     return 0
+}
+
+// MARK: - search
+
+func runSearch(query: String) async -> Int32 {
+    guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
+        FileHandle.standardError.write(Data("search 需要关键词参数\n".utf8))
+        return 2
+    }
+    let provider = PirateBaySearchProvider()
+    do {
+        let results = try await provider.search(query: query)
+        print("[OK] 搜索 «\(query)» 命中 \(results.count) 条：")
+        for result in results.prefix(5) {
+            print("  - \(result.name) | \(result.sizeBytes) B | seeds \(result.seeders) | hash \(result.infoHash.prefix(8))…")
+        }
+        return results.isEmpty ? 1 : 0
+    } catch {
+        print("[FAIL] 搜索失败：\(error.localizedDescription)")
+        return 1
+    }
 }
 
 // MARK: - e2e
