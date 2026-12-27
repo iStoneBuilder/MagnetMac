@@ -89,6 +89,12 @@ struct ContentView: View {
         .sheet(item: $contentTorrent) { torrent in
             TorrentContentSheet(torrent: torrent)
         }
+        .sheet(isPresented: Binding(
+            get: { coordinator.engineMissing },
+            set: { if !$0 { coordinator.engineMissing = false } }
+        )) {
+            EngineInstallSheet()
+        }
         .alert("删除任务", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("仅移除任务") {
@@ -364,5 +370,68 @@ enum FolderPicker {
         panel.allowsMultipleSelection = false
         panel.prompt = prompt
         return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+}
+
+// MARK: - 引擎一键安装面板
+
+/// 引擎缺失时的安装面板：一键 brew 安装、输出实时可见、失败可重试
+private struct EngineInstallSheet: View {
+    @Environment(EngineCoordinator.self) private var coordinator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("未检测到 transmission 引擎")
+                .font(.headline)
+            Text("MagnetMac 依赖开源引擎 transmission-daemon。点「立即安装」可由应用通过 Homebrew 自动安装（需联网，约数分钟）。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            switch coordinator.engineInstallPhase {
+            case .idle:
+                HStack {
+                    Button("立即安装") { coordinator.installEngine() }
+                        .buttonStyle(.borderedProminent)
+                    Button("暂不") {
+                        coordinator.engineMissing = false
+                    }
+                }
+            case .installing:
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在安装引擎…（brew install transmission-cli）")
+                        .font(.subheadline)
+                }
+                logView
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.subheadline)
+                logView
+                HStack {
+                    Button("重试") { coordinator.installEngine() }
+                        .buttonStyle(.borderedProminent)
+                    Button("知道了") {
+                        coordinator.engineMissing = false
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 420)
+    }
+
+    @ViewBuilder
+    private var logView: some View {
+        ScrollView {
+            Text(coordinator.engineInstallLog.joined())
+                .font(.system(size: 11, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+        }
+        .background(.quaternary.opacity(0.4))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

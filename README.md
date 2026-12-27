@@ -73,8 +73,9 @@ open build/MagnetMac.app
   transmission 实例互不干扰）。
 - 默认下载目录为 `~/Downloads`。首次写入时 macOS 会弹出一次
   「MagnetMac 想要访问下载文件夹」授权（TCC），属正常现象。
-- 若提示找不到引擎：`brew install transmission-cli`，或在
-  设置 → 引擎 中手动指定 `transmission-daemon` 路径。
+- 若提示找不到引擎：首次启动会弹出安装面板，一键通过 Homebrew
+  自动安装 `transmission-cli`（需联网）；也可手动 `brew install transmission-cli`，
+  或在设置 → 引擎 中手动指定 `transmission-daemon` 路径。
 - 各设置页界面截图见 `docs/screenshots/`。
 
 ## 阶段二功能速览

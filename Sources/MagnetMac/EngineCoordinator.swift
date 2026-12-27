@@ -79,6 +79,57 @@ final class EngineCoordinator {
     /// 定时调度窗口当前是否生效（UI 提示用）
     private(set) var scheduleActive = false
 
+    // MARK: 引擎一键安装
+
+    /// 引擎缺失（未检测到 transmission-daemon）：驱动安装面板弹出
+    var engineMissing = false
+    /// 引擎安装阶段
+    enum EngineInstallPhase: Equatable {
+        case idle
+        case installing
+        case failed(String)
+    }
+    private(set) var engineInstallPhase: EngineInstallPhase = .idle
+    /// 安装输出日志（供面板展示，限长 400 行）
+    private(set) var engineInstallLog: [String] = []
+
+    /// 一键安装引擎（brew install transmission-cli）；成功后自动重启引擎拉 daemon
+    func installEngine() {
+        guard engineInstallPhase != .installing else { return }
+        engineInstallPhase = .installing
+        engineInstallLog = []
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let status = EngineInstaller.install { [weak self] chunk in
+                let lines = chunk.components(separatedBy: "\n")
+                guard let self else { return }
+                Task { @MainActor in
+                    self.appendInstallLog(lines)
+                }
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                switch status {
+                case 0:
+                    self.engineMissing = false
+                    self.engineInstallPhase = .idle
+                    Task { await self.restartEngine() }
+                case -1:
+                    self.engineInstallPhase = .failed("未检测到 Homebrew，请先安装 Homebrew 后重试。")
+                default:
+                    self.engineInstallPhase = .failed("brew install 失败（退出码 \(status)），详见下方日志。")
+                }
+            }
+        }
+    }
+
+    /// 追加安装日志（主线程调用；限长 400 行）
+    private func appendInstallLog(_ lines: [String]) {
+        engineInstallLog.append(contentsOf: lines)
+        if engineInstallLog.count > 400 {
+            engineInstallLog.removeFirst(engineInstallLog.count - 400)
+        }
+    }
+
     // MARK: 内置搜索
     var searchResults: [TorrentSearchResult] = []
     var isSearching = false
@@ -212,12 +263,16 @@ final class EngineCoordinator {
         do {
             try await engine.start(config: config)
             lastError = nil
+            engineMissing = false
             engineState = await engine.currentState()
             await applySettingsToEngine()
             await scheduler.updateRule(settings.scheduleRule)
             await applyNoSeedPolicyToExisting()
         } catch {
             lastError = error.localizedDescription
+            if case EngineError.daemonNotFound = error {
+                engineMissing = true
+            }
             engineState = await engine.currentState()
         }
     }
