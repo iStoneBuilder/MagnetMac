@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var selection = Set<Int>()
     @State private var showAddSheet = false
     @State private var showDeleteConfirm = false
+    @State private var seedingTarget: TorrentItem?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +32,9 @@ struct ContentView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $showAddSheet) {
             AddTorrentSheet()
+        }
+        .sheet(item: $seedingTarget) { torrent in
+            SeedingSettingsSheet(torrent: torrent)
         }
         .alert("删除任务", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
@@ -98,6 +102,10 @@ struct ContentView: View {
         }
     }
 
+    private var maxQueuePosition: Int {
+        coordinator.torrents.map(\.queuePosition).max() ?? 0
+    }
+
     private func selectionHas(paused: Bool) -> Bool {
         coordinator.torrents
             .filter { selection.contains($0.id) }
@@ -118,7 +126,31 @@ struct ContentView: View {
             }
         }
 
+        Menu("队列") {
+            Button("移到顶部") {
+                Task { await coordinator.moveTorrents([torrent.id], direction: .top) }
+            }
+            .disabled(torrent.queuePosition <= 0)
+            Button("上移") {
+                Task { await coordinator.moveTorrents([torrent.id], direction: .up) }
+            }
+            .disabled(torrent.queuePosition <= 0)
+            Button("下移") {
+                Task { await coordinator.moveTorrents([torrent.id], direction: .down) }
+            }
+            .disabled(torrent.queuePosition >= maxQueuePosition)
+            Button("移到底部") {
+                Task { await coordinator.moveTorrents([torrent.id], direction: .bottom) }
+            }
+            .disabled(torrent.queuePosition >= maxQueuePosition)
+        }
+
         Divider()
+
+        Button("做种设置…") {
+            seedingTarget = torrent
+        }
+        .disabled(torrent.status != .seeding && torrent.seedRatioMode != 1)
 
         Button("设置保存目录…") {
             if let dir = FolderPicker.choose(prompt: "选择") {

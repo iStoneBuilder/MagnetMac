@@ -89,6 +89,32 @@ final class TorrentItemTests: XCTestCase {
         XCTAssertEqual(item.progress, 1.0)
     }
 
+    func testSeedingFieldsMapping() throws {
+        let raw: [String: Any] = [
+            "id": 9,
+            "status": 6,
+            "secondsSeeding": 3720,
+            "uploadRatio": -1.0,          // 未知 → nil
+            "seedRatioMode": 0,
+        ]
+        guard let item = TorrentItem(raw: raw) else { return XCTFail() }
+        XCTAssertEqual(item.seedingSeconds, 3720)
+        XCTAssertNil(item.uploadRatio)
+        XCTAssertEqual(item.seedRatioMode, 0)
+
+        let raw2: [String: Any] = [
+            "id": 10,
+            "status": 6,
+            "uploadRatio": 0.42,
+            "seedRatioMode": 1,
+            "seedRatioLimit": 1.5,
+        ]
+        guard let item2 = TorrentItem(raw: raw2) else { return XCTFail() }
+        XCTAssertEqual(item2.uploadRatio ?? -1, 0.42, accuracy: 1e-9)
+        XCTAssertEqual(item2.seedRatioMode, 1)
+        XCTAssertEqual(item2.seedRatioLimit ?? -1, 1.5, accuracy: 1e-9)
+    }
+
     func testStatusDisplayNames() {
         XCTAssertEqual(TorrentStatus.downloading.displayName, "下载中")
         XCTAssertEqual(TorrentStatus.seeding.displayName, "做种中")

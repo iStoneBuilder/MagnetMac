@@ -35,6 +35,14 @@ public struct TorrentItem: Identifiable, Sendable, Equatable {
     public var errorString: String
     /// 队列位置
     public var queuePosition: Int
+    /// 做种时长（秒）
+    public var seedingSeconds: Int
+    /// 做种率（上传/下载）；nil 表示尚无可计算数据（RPC 以 -1 表示未知）
+    public var uploadRatio: Double?
+    /// 做种率目标（seedRatioLimit）
+    public var seedRatioLimit: Double?
+    /// 做种率模式：0 = 跟随全局，1 = 使用本任务 seedRatioLimit（实测确认）
+    public var seedRatioMode: Int
     /// 添加时间（Unix 秒）
     public var addedDate: Int?
     /// 最近活动时间（Unix 秒）
@@ -61,6 +69,10 @@ public struct TorrentItem: Identifiable, Sendable, Equatable {
         errorCode: Int = 0,
         errorString: String = "",
         queuePosition: Int = 0,
+        seedingSeconds: Int = 0,
+        uploadRatio: Double? = nil,
+        seedRatioLimit: Double? = nil,
+        seedRatioMode: Int = 0,
         addedDate: Int? = nil,
         activityDate: Int? = nil,
         hashString: String? = nil
@@ -83,6 +95,10 @@ public struct TorrentItem: Identifiable, Sendable, Equatable {
         self.errorCode = errorCode
         self.errorString = errorString
         self.queuePosition = queuePosition
+        self.seedingSeconds = seedingSeconds
+        self.uploadRatio = uploadRatio
+        self.seedRatioLimit = seedRatioLimit
+        self.seedRatioMode = seedRatioMode
         self.addedDate = addedDate
         self.activityDate = activityDate
         self.hashString = hashString
@@ -102,6 +118,7 @@ extension TorrentItem {
         "sizeWhenDone", "totalSize", "leftUntilDone", "eta",
         "downloadDir",
         "error", "errorString", "queuePosition",
+        "secondsSeeding", "uploadRatio", "seedRatioLimit", "seedRatioMode",
         "addedDate", "activityDate", "hashString",
     ]
 
@@ -147,6 +164,15 @@ extension TorrentItem {
         self.errorCode = int("error") ?? 0
         self.errorString = (raw["errorString"] as? String) ?? ""
         self.queuePosition = int("queuePosition") ?? 0
+        self.seedingSeconds = max(int("secondsSeeding") ?? 0, 0)
+        // uploadRatio：RPC 以 -1 表示未知
+        if let ratio = double("uploadRatio"), ratio >= 0 {
+            self.uploadRatio = ratio
+        } else {
+            self.uploadRatio = nil
+        }
+        self.seedRatioLimit = double("seedRatioLimit")
+        self.seedRatioMode = int("seedRatioMode") ?? 0
         self.addedDate = int("addedDate")
         self.activityDate = int("activityDate")
         self.hashString = raw["hashString"] as? String

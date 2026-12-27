@@ -49,14 +49,18 @@ final class EngineCoordinator {
     /// 会话统计
     private(set) var sessionStats: SessionStats?
     /// 最近一次错误（引擎启动失败 / 操作失败 / 轮询失败）
-    private(set) var lastError: String?
+    var lastError: String?
     /// 正在添加磁力链接时置 true（防重复提交）
     private(set) var isAdding = false
+    /// 定时调度窗口当前是否生效（UI 提示用）
+    private(set) var scheduleActive = false
 
     // MARK: 内部
 
-    private let engine: TransmissionEngine
-    private let settings: AppSettings
+    let engine: TransmissionEngine
+    let settings: AppSettings
+    /// 定时调度执行器（时间段自动暂停/恢复）
+    let scheduler: ScheduleScheduler
     private var pollTask: Task<Void, Never>?
     private var tickCount = 0
     /// 引擎就绪前收到的 magnet: URL，就绪后依次建任务
@@ -70,6 +74,7 @@ final class EngineCoordinator {
     init(settings: AppSettings, engine: TransmissionEngine = TransmissionEngine()) {
         self.settings = settings
         self.engine = engine
+        self.scheduler = ScheduleScheduler(engine: engine, rule: settings.scheduleRule)
 
         // app 正常退出时尽力同步终止 daemon 子进程；
         // 强杀/崩溃场景由下次启动时的 reapStaleDaemon 兜底清理。
@@ -119,6 +124,7 @@ final class EngineCoordinator {
             lastError = nil
             engineState = await engine.currentState()
             await applySettingsToEngine()
+            await scheduler.updateRule(settings.scheduleRule)
         } catch {
             lastError = error.localizedDescription
             engineState = await engine.currentState()
@@ -178,6 +184,7 @@ final class EngineCoordinator {
 
         do {
             torrents = try await engine.torrents()
+                .sorted { $0.queuePosition < $1.queuePosition }
             lastError = nil
         } catch {
             // 轮询失败不直接弹错（可能是引擎正在切换状态）；连续失败才展示
@@ -195,6 +202,8 @@ final class EngineCoordinator {
         if case .running = state {
             quitGuard.update(pid: await engine.daemonPID() ?? 0)
             await flushPendingURLs()
+            await scheduler.tick(now: Date())
+            scheduleActive = await scheduler.isCurrentlyActive()
         }
     }
 

@@ -19,6 +19,10 @@ public protocol TorrentEngine: Sendable {
     func resumeTorrent(id: Int) async throws
     /// 修改单个任务的保存目录（引擎会搬运已下载数据）
     func setTorrentDownloadDir(id: Int, dir: String) async throws
+    /// 队列移动（下载/做种队列统一排序）
+    func moveTorrent(id: Int, direction: QueueDirection) async throws
+    /// 设置单任务做种率目标；enabled = false 时恢复跟随全局（mode 0）
+    func setSeedRatio(id: Int, limit: Double, enabled: Bool) async throws
     /// 拉取全部任务快照
     func torrents() async throws -> [TorrentItem]
     /// 读取会话设置
@@ -277,6 +281,21 @@ public actor TransmissionEngine: TorrentEngine {
         _ = try await client.call(method: "torrent-set", arguments: [
             "ids": [id],
             "download-dir": dir,
+        ])
+    }
+
+    public func moveTorrent(id: Int, direction: QueueDirection) async throws {
+        let client = try requireRPC()
+        _ = try await client.call(method: direction.rawValue, arguments: ["ids": [id]])
+    }
+
+    public func setSeedRatio(id: Int, limit: Double, enabled: Bool) async throws {
+        let client = try requireRPC()
+        // seedRatioMode：1 = 使用本任务 seedRatioLimit；0 = 跟随全局（实测确认）
+        _ = try await client.call(method: "torrent-set", arguments: [
+            "ids": [id],
+            "seedRatioMode": enabled ? 1 : 0,
+            "seedRatioLimit": max(limit, 0),
         ])
     }
 

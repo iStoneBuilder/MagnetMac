@@ -17,6 +17,7 @@ final class AppSettings {
         static let speedLimitUpEnabled = "speedLimitUpEnabled"
         static let speedLimitUpKBps = "speedLimitUpKBps"
         static let customDaemonPath = "customDaemonPath"
+        static let scheduleRule = "scheduleRule"
     }
 
     /// 默认下载目录（新任务用）
@@ -49,6 +50,15 @@ final class AppSettings {
         didSet { defaults.set(customDaemonPath, forKey: Key.customDaemonPath) }
     }
 
+    /// 应用级定时调度规则（时间段自动暂停），JSON 持久化
+    var scheduleRule: ScheduleRule {
+        didSet {
+            if let data = try? JSONEncoder().encode(scheduleRule) {
+                defaults.set(data, forKey: Key.scheduleRule)
+            }
+        }
+    }
+
     init() {
         let stored = UserDefaults.standard
         self.downloadDirectory = stored.string(forKey: Key.downloadDirectory) ?? AppPaths.defaultDownloadDir
@@ -57,5 +67,12 @@ final class AppSettings {
         self.speedLimitUpEnabled = stored.object(forKey: Key.speedLimitUpEnabled) as? Bool ?? false
         self.speedLimitUpKBps = max(stored.object(forKey: Key.speedLimitUpKBps) as? Int ?? 1024, 1)
         self.customDaemonPath = stored.string(forKey: Key.customDaemonPath) ?? ""
+
+        if let data = stored.data(forKey: Key.scheduleRule),
+           let rule = try? JSONDecoder().decode(ScheduleRule.self, from: data) {
+            self.scheduleRule = rule
+        } else {
+            self.scheduleRule = .nightlyDefault
+        }
     }
 }

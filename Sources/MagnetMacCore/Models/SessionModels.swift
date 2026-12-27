@@ -17,6 +17,18 @@ public struct SessionSettings: Sendable, Equatable {
     public var downloadQueueEnabled: Bool
     /// 同时下载任务数上限
     public var downloadQueueSize: Int
+    /// 原生调度器：是否启用时间段限速
+    public var altSpeedTimeEnabled: Bool
+    /// 原生调度器开始时间（距午夜分钟数）
+    public var altSpeedTimeBeginMinutes: Int
+    /// 原生调度器结束时间（距午夜分钟数）
+    public var altSpeedTimeEndMinutes: Int
+    /// 原生调度器星期位掩码（127 = 每天）
+    public var altSpeedTimeDay: Int
+    /// 限速值（下载，KB/s）
+    public var altSpeedDownKBps: Int
+    /// 限速值（上传，KB/s）
+    public var altSpeedUpKBps: Int
 
     public init(
         downloadDir: String = "",
@@ -25,7 +37,13 @@ public struct SessionSettings: Sendable, Equatable {
         speedLimitUpEnabled: Bool = false,
         speedLimitUpKBps: Int = 100,
         downloadQueueEnabled: Bool = true,
-        downloadQueueSize: Int = 5
+        downloadQueueSize: Int = 5,
+        altSpeedTimeEnabled: Bool = false,
+        altSpeedTimeBeginMinutes: Int = 540,
+        altSpeedTimeEndMinutes: Int = 1020,
+        altSpeedTimeDay: Int = 127,
+        altSpeedDownKBps: Int = 50,
+        altSpeedUpKBps: Int = 50
     ) {
         self.downloadDir = downloadDir
         self.speedLimitDownEnabled = speedLimitDownEnabled
@@ -34,6 +52,12 @@ public struct SessionSettings: Sendable, Equatable {
         self.speedLimitUpKBps = speedLimitUpKBps
         self.downloadQueueEnabled = downloadQueueEnabled
         self.downloadQueueSize = downloadQueueSize
+        self.altSpeedTimeEnabled = altSpeedTimeEnabled
+        self.altSpeedTimeBeginMinutes = altSpeedTimeBeginMinutes
+        self.altSpeedTimeEndMinutes = altSpeedTimeEndMinutes
+        self.altSpeedTimeDay = altSpeedTimeDay
+        self.altSpeedDownKBps = altSpeedDownKBps
+        self.altSpeedUpKBps = altSpeedUpKBps
     }
 }
 
@@ -75,6 +99,8 @@ extension SessionSettings {
         "speed-limit-down", "speed-limit-down-enabled",
         "speed-limit-up", "speed-limit-up-enabled",
         "download-queue-enabled", "download-queue-size",
+        "alt-speed-time-enabled", "alt-speed-time-begin", "alt-speed-time-end",
+        "alt-speed-time-day", "alt-speed-down", "alt-speed-up",
     ]
 
     /// 从 RPC session-get 返回字典构造
@@ -91,6 +117,12 @@ extension SessionSettings {
         self.speedLimitUpKBps = max(int("speed-limit-up") ?? 100, 1)
         self.downloadQueueEnabled = bool("download-queue-enabled") ?? true
         self.downloadQueueSize = max(int("download-queue-size") ?? 5, 1)
+        self.altSpeedTimeEnabled = bool("alt-speed-time-enabled") ?? false
+        self.altSpeedTimeBeginMinutes = max(int("alt-speed-time-begin") ?? 540, 0)
+        self.altSpeedTimeEndMinutes = max(int("alt-speed-time-end") ?? 1020, 0)
+        self.altSpeedTimeDay = int("alt-speed-time-day") ?? 127
+        self.altSpeedDownKBps = max(int("alt-speed-down") ?? 50, 1)
+        self.altSpeedUpKBps = max(int("alt-speed-up") ?? 50, 1)
     }
 
     /// 转换为 session-set 参数字典（只包含需要变更的字段由调用方决定；这里给全量）
@@ -105,6 +137,12 @@ extension SessionSettings {
         args["speed-limit-up"] = speedLimitUpKBps
         args["download-queue-enabled"] = downloadQueueEnabled
         args["download-queue-size"] = downloadQueueSize
+        args["alt-speed-time-enabled"] = altSpeedTimeEnabled
+        args["alt-speed-time-begin"] = altSpeedTimeBeginMinutes
+        args["alt-speed-time-end"] = altSpeedTimeEndMinutes
+        args["alt-speed-time-day"] = altSpeedTimeDay
+        args["alt-speed-down"] = altSpeedDownKBps
+        args["alt-speed-up"] = altSpeedUpKBps
         return args
     }
 }

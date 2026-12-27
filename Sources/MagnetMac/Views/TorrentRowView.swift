@@ -40,6 +40,21 @@ struct TorrentRowView: View {
                     .foregroundStyle(.red)
                     .lineLimit(1)
             }
+
+            // 做种中：做种率 / 做种时长 / 目标
+            if torrent.status == .seeding {
+                HStack(spacing: 12) {
+                    Label(torrent.uploadRatio.map { String(format: "做种率 %.2f", $0) } ?? "做种率 —",
+                          systemImage: "arrow.up.arrow.down")
+                    Label("已做种 \(DisplayFormatter.eta(seconds: torrent.seedingSeconds))",
+                          systemImage: "clock")
+                    if torrent.seedRatioMode == 1, let limit = torrent.seedRatioLimit {
+                        Text("目标 \(String(format: "%.1f", limit))")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 3)
     }

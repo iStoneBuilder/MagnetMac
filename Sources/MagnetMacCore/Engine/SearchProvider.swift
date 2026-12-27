@@ -1,0 +1,167 @@
+import Foundation
+
+/// 内置搜索结果条目
+public struct TorrentSearchResult: Identifiable, Sendable, Equatable {
+    /// 来源侧唯一 id
+    public let id: String
+    public let name: String
+    /// info-hash（小写 hex）
+    public let infoHash: String
+    public let sizeBytes: Int
+    public let seeders: Int
+    public let leechers: Int
+    /// 已拼好的磁力链接（含默认 tracker）
+    public let magnetLink: String
+    /// 来源名称（展示用）
+    public let sourceName: String
+
+    public init(
+        id: String,
+        name: String,
+        infoHash: String,
+        sizeBytes: Int,
+        seeders: Int,
+        leechers: Int,
+        magnetLink: String,
+        sourceName: String
+    ) {
+        self.id = id
+        self.name = name
+        self.infoHash = infoHash
+        self.sizeBytes = sizeBytes
+        self.seeders = seeders
+        self.leechers = leechers
+        self.magnetLink = magnetLink
+        self.sourceName = sourceName
+    }
+}
+
+/// 搜索引擎协议：UI 只依赖协议，provider 可替换/扩展
+public protocol TorrentSearchProvider: Sendable {
+    var name: String { get }
+    func search(query: String) async throws -> [TorrentSearchResult]
+}
+
+/// 搜索错误
+public enum SearchError: LocalizedError, Sendable, Equatable {
+    case invalidQuery
+    case badResponse
+    case network(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidQuery:
+            return "请输入搜索关键词"
+        case .badResponse:
+            return "搜索源返回了无法解析的内容"
+        case .network(let message):
+            return "搜索源连接失败：\(message)"
+        }
+    }
+}
+
+/// The Pirate Bay 公共 JSON API（apibay.org）适配器
+///
+/// 接口：GET https://apibay.org/q.php?q=<query>&cat=0
+/// 返回 JSON 数组；无结果时返回单条 info_hash 为全 0 的占位记录（需过滤）。
+public struct PirateBaySearchProvider: TorrentSearchProvider {
+    public let name = "The Pirate Bay"
+
+    /// 默认附加 tracker：搜索结果只生成磁力链（无种子文件内置 tracker），
+    /// 附加公共 tracker 提升连通性；DHT/PEX 仍作为兜底
+    public static let defaultTrackers: [String] = [
+        "udp://tracker.opentrackr.org:1337/announce",
+    ]
+
+    /// RFC 3986 严格 query 值转义字符集（字母数字 + -._~）
+    private static var queryValueAllowed: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    private let endpoint: URL
+    private let urlSession: URLSession
+
+    public init(endpoint: URL = URL(string: "https://apibay.org/q.php")!, urlSession: URLSession = .shared) {
+        self.endpoint = endpoint
+        self.urlSession = urlSession
+    }
+
+    public func search(query: String) async throws -> [TorrentSearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw SearchError.invalidQuery }
+
+        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
+            throw SearchError.badResponse
+        }
+        components.queryItems = [
+            URLQueryItem(name: "q", value: trimmed),
+            URLQueryItem(name: "cat", value: "0"),
+        ]
+        guard let url = components.url else { throw SearchError.badResponse }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("MagnetMac/0.2", forHTTPHeaderField: "User-Agent")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await urlSession.data(for: request)
+        } catch {
+            throw SearchError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw SearchError.badResponse
+        }
+        return try Self.parseResults(data, sourceName: name)
+    }
+
+    /// 解析 apibay JSON（纯函数，便于测试）
+    public static func parseResults(_ data: Data, sourceName: String) throws -> [TorrentSearchResult] {
+        guard let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw SearchError.badResponse
+        }
+
+        let placeholderHash = String(repeating: "0", count: 40)
+        var results: [TorrentSearchResult] = []
+
+        for entry in array {
+            guard let rawHash = entry["info_hash"] as? String else { continue }
+            let hash = rawHash.lowercased()
+            // 无结果占位记录 / 无效 hash 跳过
+            guard hash != placeholderHash, hash.count == 40, hash.allSatisfy({ $0.isHexDigit }) else {
+                continue
+            }
+            let name = (entry["name"] as? String) ?? "(未命名)"
+            let id = (entry["id"] as? String) ?? hash
+            let size = Int((entry["size"] as? String) ?? "0") ?? 0
+            let seeders = Int((entry["seeders"] as? String) ?? "0") ?? 0
+            let leechers = Int((entry["leechers"] as? String) ?? "0") ?? 0
+
+            results.append(TorrentSearchResult(
+                id: id,
+                name: name,
+                infoHash: hash,
+                sizeBytes: size,
+                seeders: seeders,
+                leechers: leechers,
+                magnetLink: makeMagnetLink(infoHash: hash, name: name),
+                sourceName: sourceName
+            ))
+        }
+        return results
+    }
+
+    /// 由 info-hash 与名称拼磁力链接（严格 percent-encode dn，附加默认 tracker）
+    public static func makeMagnetLink(infoHash: String, name: String) -> String {
+        let encodedName = name.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? ""
+        var link = "magnet:?xt=urn:btih:\(infoHash)&dn=\(encodedName)"
+        for tracker in defaultTrackers {
+            let encodedTracker = tracker.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? tracker
+            link += "&tr=\(encodedTracker)"
+        }
+        return link
+    }
+}
