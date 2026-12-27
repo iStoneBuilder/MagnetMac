@@ -62,6 +62,15 @@ final class EngineCoordinator {
     var hasSearched = false
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
+    /// 当前聚合下载/上传速度（仅统计活动任务）；菜单栏与面板共用
+    var activeSpeeds: (down: Int, up: Int) {
+        torrents.reduce(into: (0, 0)) { result, torrent in
+            guard torrent.status.isActive else { return }
+            result.down += torrent.rateDownload
+            result.up += torrent.rateUpload
+        }
+    }
+
     // MARK: 内部
 
     let engine: TransmissionEngine
