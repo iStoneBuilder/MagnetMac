@@ -25,6 +25,16 @@ struct ContentView: View {
         )
     }
     @State private var contentTorrent: TorrentItem?
+    /// 工具栏禁用态按钮被点击时的提示文案
+    @State private var toolbarNotice: String?
+
+    // 工具栏按钮可用态（不可用时点击给出提示而非静默禁用）
+    private var canViewFiles: Bool {
+        selection.count == 1 && (selectedUnified.first.map { $0.kindLabel == "BT" } ?? false)
+    }
+    private var canResume: Bool { !selection.isEmpty && selectionHas(paused: true) }
+    private var canPause: Bool { !selection.isEmpty && selectionHas(paused: false) }
+    private var canDelete: Bool { !selection.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,6 +109,11 @@ struct ContentView: View {
         } message: {
             Text("确定要删除选中的 \(selection.count) 个任务吗？")
         }
+        .alert("提示", isPresented: Binding(get: { toolbarNotice != nil }, set: { if !$0 { toolbarNotice = nil } })) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(toolbarNotice ?? "")
+        }
         .frame(minWidth: 720, minHeight: 460)
     }
 
@@ -117,6 +132,7 @@ struct ContentView: View {
             .help("按状态筛选任务")
 
             Button {
+                guard canViewFiles else { toolbarNotice = "请先选中单个 BT 任务再查看文件"; return }
                 if selection.count == 1,
                    case .bt(let torrent)? = selectedUnified.first, torrent.hasMetadata {
                     contentTorrent = torrent
@@ -124,8 +140,8 @@ struct ContentView: View {
             } label: {
                 Label("查看文件", systemImage: "folder")
             }
-            .disabled(selection.count != 1
-                      || selectedUnified.first.map { $0.kindLabel != "BT" } ?? true)
+            .buttonStyle(ToolbarPressStyle())
+            .opacity(canViewFiles ? 1 : 0.4)
             .help("查看选中任务内的文件（需在文件面板中定位/打开）")
 
             Button {
@@ -133,6 +149,7 @@ struct ContentView: View {
             } label: {
                 Label("搜索", systemImage: "magnifyingglass")
             }
+            .buttonStyle(ToolbarPressStyle())
             .help("搜索种子 / 磁力资源")
             .keyboardShortcut("f", modifiers: .command)
 
@@ -141,31 +158,38 @@ struct ContentView: View {
             } label: {
                 Label("添加任务", systemImage: "plus")
             }
+            .buttonStyle(ToolbarPressStyle())
             .help("添加磁力链接、http(s) 直链或 .torrent 文件")
             .keyboardShortcut("n", modifiers: .command)
 
             Button {
+                guard canResume else { toolbarNotice = "请先选中处于「已暂停」的任务"; return }
                 Task { await coordinator.resumeUnified(Array(selection)) }
             } label: {
                 Label("继续", systemImage: "play")
             }
-            .disabled(selection.isEmpty || !selectionHas(paused: true))
+            .buttonStyle(ToolbarPressStyle())
+            .opacity(canResume ? 1 : 0.4)
             .help("继续选中的任务")
 
             Button {
+                guard canPause else { toolbarNotice = "请先选中下载中/做种的任务"; return }
                 Task { await coordinator.pauseUnified(Array(selection)) }
             } label: {
                 Label("暂停", systemImage: "pause")
             }
-            .disabled(selection.isEmpty || !selectionHas(paused: false))
+            .buttonStyle(ToolbarPressStyle())
+            .opacity(canPause ? 1 : 0.4)
             .help("暂停选中的任务")
 
             Button(role: .destructive) {
+                guard canDelete else { toolbarNotice = "请先选择要删除的任务"; return }
                 showDeleteConfirm = true
             } label: {
                 Label("删除", systemImage: "trash")
             }
-            .disabled(selection.isEmpty)
+            .buttonStyle(ToolbarPressStyle())
+            .opacity(canDelete ? 1 : 0.4)
             .help("删除选中的任务")
         }
 
@@ -291,6 +315,25 @@ struct ContentView: View {
     private func revealDownloadDir(_ torrent: TorrentItem) {
         guard !torrent.downloadDir.isEmpty else { return }
         NSWorkspace.shared.open(URL(fileURLWithPath: torrent.downloadDir))
+    }
+}
+
+// MARK: - 工具栏按钮按压反馈
+
+/// 让工具栏图标按钮的单击反馈更明显：按下时背景高亮 + 轻微缩放
+struct ToolbarPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                configuration.isPressed
+                    ? Color.accentColor.opacity(0.25)
+                    : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
