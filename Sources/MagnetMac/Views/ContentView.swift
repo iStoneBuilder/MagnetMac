@@ -9,7 +9,8 @@ struct ContentView: View {
     @State private var showAddSheet = false
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
-    @State private var showSearchSheet = false
+    /// 搜索面板呈现请求（item 模式：内容视图按呈现时刻的值一次性构建，避免旧值捕获）
+    @State private var searchRequest: SearchRequest?
     /// 列表筛选持久化（重启保持上次选择）
     @AppStorage("torrentListFilter") private var filterRaw: String = TorrentListFilter.active.rawValue
 
@@ -63,8 +64,14 @@ struct ContentView: View {
         .sheet(item: $seedingTarget) { torrent in
             SeedingSettingsSheet(torrent: torrent)
         }
-        .sheet(isPresented: $showSearchSheet) {
-            SearchSheet()
+        .onAppear {
+            // --open-search 截图钩子：启动即打开搜索面板并预填查询
+            if let q = SearchSheetRequest.take() {
+                searchRequest = SearchRequest(initialQuery: q)
+            }
+        }
+        .sheet(item: $searchRequest) { request in
+            SearchSheet(initialQuery: request.initialQuery)
         }
         .sheet(item: $contentTorrent) { torrent in
             TorrentContentSheet(torrent: torrent)
@@ -114,7 +121,7 @@ struct ContentView: View {
             .help("查看选中任务内的文件（需在文件面板中定位/打开）")
 
             Button {
-                showSearchSheet = true
+                searchRequest = SearchRequest(initialQuery: "")
             } label: {
                 Label("搜索", systemImage: "magnifyingglass")
             }

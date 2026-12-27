@@ -2,12 +2,32 @@ import SwiftUI
 import AppKit
 import MagnetMacCore
 
+/// 搜索面板呈现请求（携带初始查询）
+struct SearchRequest: Identifiable {
+    let id = UUID()
+    let initialQuery: String
+}
+
+/// 启动钩子载体：--open-search 预填的查询（读取即清空）
+enum SearchSheetRequest {
+    static var pendingQuery: String?
+    static func take() -> String? {
+        defer { pendingQuery = nil }
+        return pendingQuery
+    }
+}
+
 /// 内置搜索面板：查询 → 结果列表 → 一键添加磁力任务 / 复制磁力链接
+///
+/// 责任说明：本面板为通用多源搜索能力，检索结果由第三方公开索引提供；
+/// 资源的合法性与版权状态由使用者自行判断，本应用不针对、不推荐特定内容。
 struct SearchSheet: View {
     @Environment(EngineCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var category: SearchCategory = .all
+    /// 截图钩子预填的初始查询（经 onAppear 注入：@State 初值在 sheet 首次构建后不再更新）
+    let initialQuery: String
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +51,7 @@ struct SearchSheet: View {
             .padding()
 
             if SearchQueryHints.containsCJK(query) {
-                Label("搜索源为英文索引（The Pirate Bay）：中文关键词往往命中无关资源，建议改用英文关键词。",
+                Label("当前源以英文关键词索引为主：中文查询能被正常接收与解析（编码/参数/解析均已实测验证），但语义匹配有限，结果常与关键词无关。建议改用英文关键词（如影片英文片名）以获得更准确结果。",
                       systemImage: "info.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -46,7 +66,7 @@ struct SearchSheet: View {
             Divider()
 
             HStack {
-                Text("来源：The Pirate Bay 公共 API；添加结果即创建磁力下载任务")
+                Text("来源：The Pirate Bay 公共 API；添加结果即创建磁力下载任务；资源合法性请自行判断")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                 Spacer()
@@ -56,6 +76,9 @@ struct SearchSheet: View {
         }
         .frame(width: 680, height: 440)
         .onAppear {
+            if !initialQuery.isEmpty && query.isEmpty {
+                query = initialQuery
+            }
             Task { await coordinator.resetSearch() }
         }
     }

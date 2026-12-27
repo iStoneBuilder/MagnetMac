@@ -1,5 +1,12 @@
 import Foundation
 
+// 责任说明：本搜索能力为通用多源检索，结果由第三方公开索引提供；
+// 资源合法性与版权状态由使用者自行判断，本层不针对、不推荐特定内容。
+//
+// 中文支持现状（2026-12-27 实测）：apibay 对 UTF-8 中文查询的编码/参数/解析
+// 均正常，但其索引语义忽略 CJK；干净稳定且可达的公开中文源调研结论为「无」
+// （详见 README「中文搜索支持现状」调研矩阵）。新增源 = 实现本协议 + 注册。
+
 /// 内置搜索结果条目
 public struct TorrentSearchResult: Identifiable, Sendable, Equatable {
     /// 来源侧唯一 id

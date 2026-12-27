@@ -25,6 +25,8 @@ struct MagnetMacApp: App {
         let settings = AppSettings()
         _settings = State(initialValue: settings)
         _coordinator = State(initialValue: EngineCoordinator(settings: settings))
+        // 在视图 onAppear 之前解析截图钩子（否则 ContentView.onAppear 先于解析执行）
+        parseOpenSearchHook()
     }
 
     /// 调试/支持入口：带 --open-settings 启动时直接打开设置窗口
@@ -45,8 +47,21 @@ struct MagnetMacApp: App {
         }
     }
 
+    /// 截图辅助钩子：--open-search[=<query>] 启动即打开搜索面板并预填查询
+    /// （与 --open-settings 同性质，仅用于界面截图/演示，不影响正常启动）
+    private func parseOpenSearchHook() {
+        guard let arg = CommandLine.arguments.first(where: {
+            $0 == "--open-search" || $0.hasPrefix("--open-search=")
+        }) else { return }
+        let value = arg.hasPrefix("--open-search=")
+            ? String(arg.dropFirst("--open-search=".count))
+            : ""
+        SearchSheetRequest.pendingQuery = value
+        Self.hookLog("open-search requested; query=\(value)")
+    }
+
     /// 钩子诊断日志（仅 --open-settings 路径写入）
-    private static func hookLog(_ message: String) {
+    static func hookLog(_ message: String) {
         let line = "[\(Date())] \(message)\n"
         let url = URL(fileURLWithPath: "/tmp/magnetmac-hook.log")
         if let handle = try? FileHandle(forWritingTo: url) {
