@@ -30,7 +30,9 @@ struct MagnetMacApp: App {
     /// 调试/支持入口：带 --open-settings 启动时直接打开设置窗口
     /// （用于无 GUI 点击能力环境下的验证截图；不影响正常启动行为）
     private func openSettingsWindowIfRequested() {
-        guard CommandLine.arguments.contains("--open-settings") else { return }
+        guard CommandLine.arguments.contains(where: {
+            $0 == "--open-settings" || $0.hasPrefix("--open-settings=")
+        }) else { return }
         Self.hookLog("requested; args=\(CommandLine.arguments)")
         Task { @MainActor in
             for attempt in 0..<6 {

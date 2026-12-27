@@ -131,6 +131,7 @@ private struct DownloadsPane: View {
                 LabeledContent("默认下载目录") {
                     HStack(spacing: 8) {
                         TextField("下载目录", text: $settings.downloadDirectory)
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                             .frame(maxWidth: 320)
                         Button("选择…") {
@@ -207,6 +208,7 @@ private struct LimitsPane: View {
     private func speedField(text: Binding<String>, field: Field, enabled: Bool) -> some View {
         HStack(spacing: 6) {
             TextField("1024", text: text)
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 90)
                 .multilineTextAlignment(.trailing)
@@ -285,6 +287,7 @@ private struct SchedulePane: View {
                 LabeledContent("窗口内限速") {
                     HStack(spacing: 6) {
                         TextField("50", text: $altDownText)
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 70)
                             .multilineTextAlignment(.trailing)
@@ -292,6 +295,7 @@ private struct SchedulePane: View {
                         Text("KB/s 下载")
                             .foregroundStyle(.secondary)
                         TextField("50", text: $altUpText)
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 70)
                             .multilineTextAlignment(.trailing)
@@ -371,6 +375,7 @@ private struct SchedulePane: View {
 
     private func timeField(text: Binding<String>, field: Field) -> some View {
         TextField("HH:MM", text: text)
+            .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .frame(width: 76)
             .multilineTextAlignment(.trailing)
@@ -476,6 +481,7 @@ private struct EnginePane: View {
             Section {
                 LabeledContent("daemon 路径") {
                     TextField("自动探测", text: $settings.customDaemonPath)
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 320)
                 }
