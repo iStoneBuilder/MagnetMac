@@ -16,6 +16,8 @@
 //   f = 草图稿备选配色：深 navy 渐变 + 琥珀线
 //   g = 精修稿·实心粗体（当前采用）：品牌靛紫渐变 + 实心白闪电箭头 + 速度线 + 斜切
 //   h = 精修稿·渐变光感：深 navy 渐变 + 琥珀渐变高光闪电箭头 + 速度线 + 斜切
+//   i = 参考稿·玻璃蓝 link+下载箭头 + 放射光线（无文档形状，当前采用）
+//   j = 参考稿备选：更深蓝 + 更密光线
 // 责任说明：图标为原创矢量绘制，不引用任何第三方素材。
 
 import CoreGraphics
@@ -42,6 +44,10 @@ enum Variant: String {
     case g
     /// h = 精修稿·渐变光感：深 navy 徽章 + 琥珀渐变+高光闪电箭头 + 速度线
     case h
+    /// i = 参考稿·玻璃蓝 link+下载箭头：冰白放射光线徽章 + 玻璃质感链条与箭头（无文档形状，采用）
+    case i
+    /// j = 参考稿备选：更深的蓝 + 更密光线
+    case j
 }
 
 struct IconStyle {
@@ -127,6 +133,24 @@ let styles: [Variant: IconStyle] = [
         arrow: CGColor(red: 0.99, green: 0.83, blue: 0.30, alpha: 1),
         highlightAlpha: 0.08
     ),
+    .i: IconStyle(
+        bgTop: CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1),      // ice white
+        bgBottom: CGColor(red: 0.86, green: 0.92, blue: 0.99, alpha: 1),    // pale blue
+        bodyTop: CGColor(red: 0.38, green: 0.65, blue: 0.98, alpha: 1),     // blue light
+        bodyBottom: CGColor(red: 0.11, green: 0.31, blue: 0.93, alpha: 1),  // blue deep
+        tip: CGColor(red: 0.58, green: 0.77, blue: 0.98, alpha: 1),         // rays
+        arrow: CGColor(red: 0.38, green: 0.65, blue: 0.98, alpha: 1),
+        highlightAlpha: 0.0
+    ),
+    .j: IconStyle(
+        bgTop: CGColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1),
+        bgBottom: CGColor(red: 0.73, green: 0.86, blue: 0.98, alpha: 1),
+        bodyTop: CGColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1),
+        bodyBottom: CGColor(red: 0.12, green: 0.25, blue: 0.85, alpha: 1),
+        tip: CGColor(red: 0.38, green: 0.65, blue: 0.98, alpha: 1),
+        arrow: CGColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1),
+        highlightAlpha: 0.0
+    ),
 ]
 
 /// 在 1024 坐标系内绘制（调用方通过 CGContext scale 适配任意尺寸）
@@ -159,6 +183,13 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
                                options: [.drawsAfterEndLocation])
     }
     ctx.restoreGState()
+
+    // i/j 变体：参考稿·玻璃蓝 link+下载箭头 + 放射光线（无文档形状）
+    if variant == .i || variant == .j {
+        drawGlassLinkArrow(variant: variant, style: style, ctx: ctx)
+        ctx.restoreGState()
+        return
+    }
 
     // g/h 变体：精修稿·粗壮几何闪电+实心箭头+速度线（斜切制造速度感）
     if variant == .g || variant == .h {
@@ -230,6 +261,150 @@ func drawIcon(size: Int, variant: Variant, ctx: CGContext) {
     ctx.fillPath()
 
     ctx.restoreGState()
+}
+
+/// 圆角多边形路径（二次曲线倒角，r 为倒角半径）
+func roundedPolygonPath(_ pts: [CGPoint], radius r: CGFloat) -> CGMutablePath {
+    let path = CGMutablePath()
+    let n = pts.count
+    for k in 0..<n {
+        let prev = pts[(k + n - 1) % n]
+        let cur = pts[k]
+        let next = pts[(k + 1) % n]
+        let inV = CGVector(dx: cur.x - prev.x, dy: cur.y - prev.y)
+        let outV = CGVector(dx: next.x - cur.x, dy: next.y - cur.y)
+        let inL = max(hypot(inV.dx, inV.dy), 0.001)
+        let outL = max(hypot(outV.dx, outV.dy), 0.001)
+        let trim = min(r, inL * 0.45, outL * 0.45)
+        let p1 = CGPoint(x: cur.x - inV.dx / inL * trim, y: cur.y - inV.dy / inL * trim)
+        let p2 = CGPoint(x: cur.x + outV.dx / outL * trim, y: cur.y + outV.dy / outL * trim)
+        if k == 0 { path.move(to: p1) } else { path.addLine(to: p1) }
+        path.addQuadCurve(to: p2, control: cur)
+    }
+    path.closeSubpath()
+    return path
+}
+
+/// 参考稿（i/j）：玻璃质感蓝色主体 = 链条链接(link) + 向下下载箭头；背景放射光线/速度线；
+/// 按用户要求去掉参考图背后的白色文档/页面形状。玻璃/高光用顶部白色渐隐叠层实现，
+/// 保证小尺寸下形体仍清晰。
+func drawGlassLinkArrow(variant: Variant, style: IconStyle, ctx: CGContext) {
+    let cx: CGFloat = 512, cy: CGFloat = 512
+    let rayCount = variant == .j ? 24 : 18
+    let rayAlpha: CGFloat = variant == .j ? 0.5 : 0.38
+
+    // ---- 放射光线（速度/能量）----
+    ctx.saveGState()
+    let badge = CGRect(x: 82, y: 82, width: 860, height: 860)
+    ctx.addPath(CGPath(roundedRect: badge, cornerWidth: 192, cornerHeight: 192, transform: nil))
+    ctx.clip()
+    let rayColor = style.tip
+    for k in 0..<rayCount {
+        let step: CGFloat = (.pi * 2) / CGFloat(rayCount)
+        let a = CGFloat(k) * step + step / 2
+        let spread: CGFloat = .pi / CGFloat(rayCount) * 0.42
+        let r0: CGFloat = 150, R: CGFloat = 620
+        let ray = CGMutablePath()
+        ray.move(to: CGPoint(x: cx + cos(a - spread) * r0, y: cy + sin(a - spread) * r0))
+        ray.addLine(to: CGPoint(x: cx + cos(a - spread * 0.35) * R, y: cy + sin(a - spread * 0.35) * R))
+        ray.addLine(to: CGPoint(x: cx + cos(a + spread * 0.35) * R, y: cy + sin(a + spread * 0.35) * R))
+        ray.addLine(to: CGPoint(x: cx + cos(a + spread) * r0, y: cy + sin(a + spread) * r0))
+        ray.closeSubpath()
+        ctx.setFillColor(rayColor.copy(alpha: rayAlpha)!)
+        ctx.addPath(ray)
+        ctx.fillPath()
+    }
+    // 中心柔光
+    let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                          colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.55),
+                                   CGColor(red: 1, green: 1, blue: 1, alpha: 0)] as CFArray,
+                          locations: [0, 1])!
+    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: cx, y: cy + 60), startRadius: 0,
+                           endCenter: CGPoint(x: cx, y: cy + 60), endRadius: 420, options: [])
+    ctx.restoreGState()
+
+    // ---- 玻璃蓝主体：链条链接 + 向下箭头 ----
+    let motif = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                           colors: [style.bodyTop, style.bodyBottom] as CFArray,
+                           locations: [0, 1])!
+    func fillMotif(_ path: CGPath) {
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        ctx.drawLinearGradient(motif, start: CGPoint(x: cx, y: 760), end: CGPoint(x: cx, y: 180),
+                               options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+    func glossOnClip(_ path: CGPath, topY: CGFloat, bottomY: CGFloat) {
+        // 玻璃高光：形体上半部白色渐隐
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                           colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.85),
+                                    CGColor(red: 1, green: 1, blue: 1, alpha: 0.05)] as CFArray,
+                           locations: [0, 1])!
+        ctx.drawLinearGradient(g, start: CGPoint(x: cx, y: topY), end: CGPoint(x: cx, y: bottomY),
+                               options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    // 链条：两个互锁圆环描边（stadium 环），先白色 halo 再渐变环形成互锁间隙
+    func linkPath(center: CGPoint, angle: CGFloat) -> CGPath {
+        var t = CGAffineTransform.identity
+        t = t.translatedBy(x: center.x, y: center.y)
+        t = t.rotated(by: angle)
+        let w: CGFloat = 120, h: CGFloat = 210   // 环外尺寸
+        let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+        return CGPath(roundedRect: rect, cornerWidth: w / 2, cornerHeight: w / 2, transform: &t)
+    }
+    let linkA = linkPath(center: CGPoint(x: 430, y: 640), angle: -.pi / 4.5)
+    let linkB = linkPath(center: CGPoint(x: 590, y: 540), angle: -.pi / 4.5)
+    // 向下箭头（圆角多边形：杆+三角头）
+    let arrow = roundedPolygonPath([
+        CGPoint(x: 512 - 78, y: 560),
+        CGPoint(x: 512 + 78, y: 560),
+        CGPoint(x: 512 + 78, y: 400),
+        CGPoint(x: 512 + 195, y: 400),
+        CGPoint(x: 512, y: 185),
+        CGPoint(x: 512 - 195, y: 400),
+        CGPoint(x: 512 - 78, y: 400),
+    ], radius: 34)
+
+    // 环带渐变填充：描边转轮廓后裁剪再铺渐变（clip 到环带而非整块矩形）
+    func fillRing(_ path: CGPath) {
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setLineWidth(58)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        ctx.drawLinearGradient(motif, start: CGPoint(x: cx, y: 760), end: CGPoint(x: cx, y: 180),
+                               options: [.drawsAfterEndLocation])
+        // 玻璃高光：环带顶部白色渐隐
+        let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                           colors: [CGColor(red: 1, green: 1, blue: 1, alpha: 0.55),
+                                    CGColor(red: 1, green: 1, blue: 1, alpha: 0.0)] as CFArray,
+                           locations: [0, 1])!
+        ctx.drawLinearGradient(g, start: CGPoint(x: cx, y: 780), end: CGPoint(x: cx, y: 520),
+                               options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    // 互锁绘制顺序：A halo → B halo → A 环 → B 环 → 箭头（箭头压在最前，参考图式层叠）
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.95))
+    ctx.setLineWidth(84)
+    ctx.addPath(linkA); ctx.strokePath()
+    ctx.addPath(linkB); ctx.strokePath()
+    fillRing(linkA)
+    fillRing(linkB)
+
+    // 箭头：渐变填充 + 玻璃高光 + 细白描边提升小尺寸辨识
+    fillMotif(arrow)
+    glossOnClip(arrow, topY: 560, bottomY: 330)
+    ctx.addPath(arrow)
+    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+    ctx.setLineWidth(14)
+    ctx.strokePath()
 }
 
 /// 精修稿（g/h）：保留「单笔画闪电尾端弯成向下箭头」的一笔构图，但改为成品级
