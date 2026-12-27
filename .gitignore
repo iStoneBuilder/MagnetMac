@@ -16,3 +16,4 @@ xcuserdata/
 
 # Local config / secrets
 *.local.xcconfig
+handoff/
