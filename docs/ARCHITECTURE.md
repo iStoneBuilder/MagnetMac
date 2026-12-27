@@ -214,7 +214,20 @@ MVP 不做推送（transmission 无事件流），轮询足够且最稳。
   保持 GPL 组件声明）、Developer ID 签名 + 公证、Sparkle 自动更新、
   可选嵌入 libtransmission 去掉子进程（需重评 §2.3 问题在库形态下的表现）。
 
-## 8. 已知风险与对策
+## 8. 直链下载（HTTP/HTTPS）
+
+- `DirectDownloadManager`（Core，@MainActor）：URLSession dataTask + delegate 流式写盘；
+  delegate 回调在会话队列，经 `Task { @MainActor in }` 回主线程改状态，`onChange` 通知 UI
+- 续传：`.part` 临时文件 + `Range: bytes=N-`；`RangeResumption.decideMode` 按状态码决定
+  追加/重写/失败（纯函数，单测覆盖）；总大小取 Content-Range total（206）或
+  Content-Length + 已有偏移（200）
+- 速度：1s ticker 计算瞬时速度并 0.5/0.5 平滑；ETA = 剩余/速度
+- 持久化：`direct-tasks.json`；重启恢复为 paused（不自动续传）
+- 统一列表：`UnifiedDownload`（bt/direct 两 case）提供跨类型 id（`bt-`/`direct-` 前缀）、
+  展示状态、类型徽章；`TorrentListFilter.matches(UnifiedDownload)` 与单类型语义一致
+- 验收：`EngineSmoke direct`（暂停→Range 续传→完成改名 全链路真机验证）
+
+## 9. 已知风险与对策
 
 | 风险 | 影响 | 对策 |
 |---|---|---|

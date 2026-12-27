@@ -105,8 +105,8 @@ struct EngineSmoke {
           diagnose                          检查 daemon 可执行文件、端口、目录
           search <关键词>                    验证内置搜索源（The Pirate Bay）
           e2e --magnet <url> [选项]          完整磁力链接下载流程验收
-  direct <url> <dir> [--pause-after <sec>]
-                                      直链下载无头验收（暂停/Range 续传演练）
+          direct <url> <dir> [--pause-after <sec>]
+          直链下载无头验收（暂停/Range 续传演练）
 
         e2e 选项：
           --download-dir <dir>   下载目录（默认 /tmp/magnetmac-e2e/downloads）
