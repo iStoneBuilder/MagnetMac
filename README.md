@@ -1,0 +1,123 @@
+# MagnetMac
+
+macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的核心体验：
+下载管理库、实时进度、限速、队列基础能力。
+
+**架构**：纯 SwiftUI 界面 + [transmission](https://transmissionbt.com/) 引擎
+（Homebrew `transmission-cli`）。App 以受管子进程方式运行
+`transmission-daemon --foreground`，通过 JSON-RPC 通信——协议工作全部交给
+成熟引擎，App 只做界面与编排。选型理由与 macOS 27 上的关键坑见
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 功能（MVP）
+
+- **引擎管理**：自动发现并启动 transmission-daemon（独立配置目录、动态端口、
+  崩溃自动重启、app 退出同步清理、孤儿进程回收）
+- **magnet: 协议**：注册 `magnet` URL scheme；浏览器/终端点磁力链接唤起 App
+  并自动建任务（App 未运行与已运行均支持）；`.torrent` 文件亦可打开
+- **任务列表**：名称、进度 %、下载/上传速度、peer 数、大小、状态、剩余时间，
+  1.5s 轮询实时刷新；磁力链接元数据获取阶段显示专属进度
+- **任务操作**：暂停 / 继续 / 删除（可选连同文件）/ 修改保存目录 / 打开保存目录，
+  支持多选批量操作
+- **设置**：默认下载目录、全局下载/上传限速（KB/s）、引擎路径与重启、引擎日志
+
+## 环境要求
+
+- macOS 14+（开发验证于 macOS 27.3.1 / Apple Silicon）
+- Xcode 或 Command Line Tools（Swift 5.9+；**SwiftUI 宏需要完整 Xcode**，
+  构建脚本会自动探测常见 Xcode 路径并用 `DEVELOPER_DIR` 指过去）
+- 引擎：`brew install transmission-cli`
+
+## 构建与运行
+
+```bash
+# 1. 安装引擎（若未装）
+brew install transmission-cli
+
+# 2. 构建（产出 build/MagnetMac.app，ad-hoc 签名并注册 LaunchServices）
+./Scripts/build.sh            # Debug
+./Scripts/build.sh --release  # Release
+
+# 3. 运行
+open build/MagnetMac.app
+```
+
+首次运行说明：
+
+- App 会自动拉起自己的 transmission-daemon 实例（配置目录
+  `~/Library/Application Support/MagnetMac/transmission`，与系统里其它
+  transmission 实例互不干扰）。
+- 默认下载目录为 `~/Downloads`。首次写入时 macOS 会弹出一次
+  「MagnetMac 想要访问下载文件夹」授权（TCC），属正常现象。
+- 若提示找不到引擎：`brew install transmission-cli`，或在
+  设置 → 引擎 中手动指定 `transmission-daemon` 路径。
+
+## magnet: 协议与默认处理程序
+
+App 已在 Info.plist 声明 `magnet` scheme 并注册到 LaunchServices。
+若机器上已有其它 BT 客户端（如迅雷）注册了同一 scheme，系统可能仍把
+磁力链接默认交给它。两种处理方式：
+
+- 单次：右键磁力链接 → 打开方式 → MagnetMac；
+- 永久：在浏览器/访达中把 MagnetMac 设为 magnet 链接的默认打开方式。
+
+验证注册是否生效：
+
+```bash
+open -a MagnetMac "magnet:?xt=urn:btih:<40位hash>"
+```
+
+## 项目结构
+
+```
+MagnetMac/
+├── Package.swift                 # SwiftPM：Core 库 + App + 验收工具 + 测试
+├── Resources/Info.plist          # .app 打包用（magnet scheme、文档类型等）
+├── Scripts/build.sh              # 构建 + 组包 + 签名 + LaunchServices 注册
+├── Sources/
+│   ├── MagnetMacCore/            # 引擎无关核心层
+│   │   ├── Models/               #   任务/会话/参数/错误/状态模型
+│   │   ├── Engine/               #   RPC 客户端、daemon 进程管理、引擎适配器
+│   │   └── Support/              #   磁力链接解析、端口探测、daemon 定位、shell 工具
+│   ├── MagnetMac/                # SwiftUI 层
+│   │   ├── MagnetMacApp.swift    #   App 入口（onOpenURL 路由 magnet/torrent）
+│   │   ├── EngineCoordinator.swift # 轮询、URL 队列、用户操作、退出清理
+│   │   ├── AppSettings.swift     #   UserDefaults 持久化设置
+│   │   ├── Support/              #   格式化
+│   │   └── Views/                #   列表/行/状态栏/添加面板/设置
+│   └── EngineSmoke/              # 无头验收工具（不进 .app）
+├── Tests/MagnetMacCoreTests/     # 单元测试（解析/映射/端口）
+└── docs/ARCHITECTURE.md          # 架构与选型（含 macOS 27 fork 崩溃根因）
+```
+
+## 测试
+
+```bash
+# 单元测试
+swift test
+
+# 端到端验收（需要真实网络与已安装的引擎）：
+# 启动 daemon → 加磁力链接 → 等元数据与下载推进 → 暂停 → 继续 → 持续下载 → 删除
+./build/EngineSmoke e2e --magnet "magnet:?xt=urn:btih:<hash>&dn=name&tr=<tracker>" \
+    --timeout 300 --settle 15
+
+# 引擎环境诊断
+./build/EngineSmoke diagnose
+```
+
+## 已知限制与路线图
+
+MVP 已知限制：
+
+- 轮询式状态刷新（transmission RPC 无事件推送），非事件驱动
+- 未做 App Sandbox / 公证分发（本地构建直接可用）
+- 引擎随包分发未做（需 GPL 合规处理，见 ARCHITECTURE.md §7）
+
+阶段二规划：队列管理、定时调度、做种率/时长管理、内置搜索、
+菜单栏快捷面板、批量操作增强、深色模式细节打磨。
+
+## 许可
+
+App 代码为本项目原创。transmission 引擎为 GPL 许可的独立进程
+（未链接进 App 二进制）；若未来选择随包分发引擎，需按 GPL 要求
+提供源码获取方式并声明组件许可。
