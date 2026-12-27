@@ -46,14 +46,20 @@ struct ContentView: View {
                 if coordinator.torrents.isEmpty && coordinator.directTasks.isEmpty {
                     EmptyStateView(showAddSheet: $showAddSheet)
                 } else if filteredUnified.isEmpty {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 12) {
                         Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 32))
+                            .font(.system(size: 40))
                             .foregroundStyle(.secondary)
                         Text("当前筛选（\(listFilter.displayName)）下没有任务")
-                            .font(.callout)
+                            .font(.headline)
+                        Text("添加磁力链接、http(s) 直链或 .torrent 文件开始下载；\n也可以直接在浏览器里点磁力链接唤起本应用。")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("添加任务…") { showAddSheet = true }
+                            .buttonStyle(.borderedProminent)
                     }
+                    .padding(40)
                 }
             }
         }
