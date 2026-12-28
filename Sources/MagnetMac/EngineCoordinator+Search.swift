@@ -48,22 +48,35 @@ extension EngineCoordinator {
 
     /// CJK 查询时把结果标题逐条翻译为中文（串行请求，避开免费端点并发限流）；
     /// 翻译期间列表只展示已译条目（译好一条出现一条），最终未译的保留原文；
-    /// 已是中文的标题直接跳过
+    /// 已是中文的标题直接跳过；命中持久缓存的标题即时回填不耗额度；单条失败重试一次
     func translateResultNames() {
-        let pending = searchResults
-            .prefix(30)
-            .filter { !SearchQueryHints.containsCJK($0.name) }
-            .map { (id: $0.id, name: $0.name) }
-        guard !pending.isEmpty else { return }
         translatedResultIds = []
+        resultNameTranslations = [:]
+        var pending: [(String, String)] = []
+        for result in searchResults where !SearchQueryHints.containsCJK(result.name) {
+            if let cached = titleTranslationCache[result.name] {
+                resultNameTranslations[result.id] = cached
+                translatedResultIds.insert(result.id)
+            } else {
+                pending.append((result.id, result.name))
+            }
+        }
+        guard !pending.isEmpty else { return }
         isTranslatingResults = true
         Task {
             for item in pending {
-                if let chinese = await QueryTranslator.toChinese(item.name) {
+                var chinese = await QueryTranslator.toChinese(item.name)
+                // 失败重试一次（瞬时限流/超时）
+                if chinese == nil {
+                    chinese = await QueryTranslator.toChinese(item.name)
+                }
+                if let chinese {
                     resultNameTranslations[item.id] = chinese
+                    titleTranslationCache[item.name] = chinese
                 }
                 translatedResultIds.insert(item.id)
             }
+            UserDefaults.standard.set(titleTranslationCache, forKey: Self.translationCacheKey)
             isTranslatingResults = false
         }
     }

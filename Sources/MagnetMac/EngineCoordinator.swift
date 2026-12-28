@@ -143,6 +143,11 @@ final class EngineCoordinator {
     var isTranslatingResults = false
     /// 已处理翻译的结果 id（译成功或最终保留原文都计入，用于进度与逐条展示）
     var translatedResultIds: Set<String> = []
+    /// 标题翻译持久缓存（key=原标题）：跨搜索复用，节省免费端点额度
+    static let translationCacheKey = "MagnetMac.TitleTranslationCache"
+    lazy var titleTranslationCache: [String: String] = {
+        (UserDefaults.standard.dictionary(forKey: Self.translationCacheKey) as? [String: String]) ?? [:]
+    }()
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
     // MARK: 内容面板（任务内文件列表）

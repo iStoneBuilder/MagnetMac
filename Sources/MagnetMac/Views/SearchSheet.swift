@@ -84,6 +84,21 @@ struct SearchSheet: View {
                     .padding(.horizontal)
                     .padding(.bottom, 6)
             }
+            if !coordinator.isTranslatingResults {
+                let failedTitles = coordinator.searchResults.filter {
+                    coordinator.translatedResultIds.contains($0.id)
+                        && coordinator.resultNameTranslations[$0.id] == nil
+                        && !SearchQueryHints.containsCJK($0.name)
+                }.count
+                if failedTitles > 0 {
+                    Label("\(failedTitles) 条标题翻译失败（免费翻译端点限流/额度），保留原文",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal)
+                        .padding(.bottom, 6)
+                }
+            }
 
             Divider()
 
