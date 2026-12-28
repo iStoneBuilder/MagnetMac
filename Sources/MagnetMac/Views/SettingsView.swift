@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     /// 侧栏分类
     enum Pane: String, CaseIterable, Identifiable {
-        case general, downloads, limits, schedule, engine
+        case general, downloads, limits, schedule, engine, connection
         var id: String { rawValue }
 
         var title: String {
@@ -25,6 +25,7 @@ struct SettingsView: View {
             case .limits: return "限速"
             case .schedule: return "调度"
             case .engine: return "引擎"
+            case .connection: return "连接"
             }
         }
 
@@ -35,6 +36,7 @@ struct SettingsView: View {
             case .limits: return "speedometer"
             case .schedule: return "clock"
             case .engine: return "cpu"
+            case .connection: return "antenna.radiowaves.left.and.right"
             }
         }
     }
@@ -66,6 +68,7 @@ struct SettingsView: View {
             case .limits: LimitsPane(settings: settings)
             case .schedule: SchedulePane(settings: settings, coordinator: coordinator)
             case .engine: EnginePane(coordinator: coordinator, settings: settings)
+            case .connection: ConnectionPane(settings: settings)
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -243,6 +246,56 @@ private struct LimitsPane: View {
 
     private func push() {
         Task { await coordinator.settingsDidChange() }
+    }
+}
+
+// MARK: - 连接优化
+
+private struct ConnectionPane: View {
+    @Bindable var settings: AppSettings
+    @Environment(EngineCoordinator.self) private var coordinator
+    var body: some View {
+        Form {
+            Section {
+                Toggle("端口映射（UPnP）", isOn: $settings.connectionUpnpEnabled)
+                Toggle("端口转发（NAT-PMP）", isOn: $settings.connectionPortForwarding)
+                Toggle("IPv6 peer", isOn: $settings.connectionPeer6Enabled)
+                Toggle("局域网发现（LSD）", isOn: $settings.connectionLsdEnabled)
+
+                Divider()
+
+                LabeledContent("全局连接上限") {
+                    TextField("", value: $settings.connectionPeerLimitGlobal, format: .number)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("单任务连接上限") {
+                    TextField("", value: $settings.connectionPeerLimitPerTorrent, format: .number)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
+                        .multilineTextAlignment(.trailing)
+                }
+            } header: {
+                Text("连接优化（提速）")
+            } footer: {
+                Text("端口映射让外网 peer 主动连入，老种子提升最明显；连接上限决定同时维持的 peer 数。\n修改后自动重启引擎生效（约 2 秒，任务不丢）。")
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.horizontal, 20)
+        .onChange(of: settings.connectionUpnpEnabled) { _, _ in reload() }
+        .onChange(of: settings.connectionPortForwarding) { _, _ in reload() }
+        .onChange(of: settings.connectionPeer6Enabled) { _, _ in reload() }
+        .onChange(of: settings.connectionLsdEnabled) { _, _ in reload() }
+        .onChange(of: settings.connectionPeerLimitGlobal) { _, _ in reload() }
+        .onChange(of: settings.connectionPeerLimitPerTorrent) { _, _ in reload() }
+    }
+
+    private func reload() {
+        Task { await coordinator.connectionSettingsDidChange() }
     }
 }
 

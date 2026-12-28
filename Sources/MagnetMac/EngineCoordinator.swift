@@ -267,6 +267,8 @@ final class EngineCoordinator {
     }
 
     private func startEngine() async {
+        // 连接优化参数写进 settings.json（daemon 启动时读取；session-set 不落盘）
+        writeConnectionSettingsFile()
         let config = EngineConfig(
             daemonPath: settings.customDaemonPath.isEmpty ? nil : settings.customDaemonPath,
             configDir: AppPaths.transmissionConfigDir,
@@ -289,6 +291,26 @@ final class EngineCoordinator {
             }
             engineState = await engine.currentState()
         }
+    }
+
+    /// 把连接优化参数写入引擎 settings.json（peer 上限 / UPnP / 端口转发 / IPv6 / LSD）
+    func writeConnectionSettingsFile() {
+        let file = AppPaths.transmissionConfigDir.appendingPathComponent("settings.json")
+        var obj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file))) as? [String: Any] ?? [:]
+        obj["peer-limit-global"] = settings.connectionPeerLimitGlobal
+        obj["peer-limit-per-torrent"] = settings.connectionPeerLimitPerTorrent
+        obj["upnp-enabled"] = settings.connectionUpnpEnabled
+        obj["port-forwarding"] = settings.connectionPortForwarding
+        obj["peer6-enabled"] = settings.connectionPeer6Enabled
+        obj["lsd-enabled"] = settings.connectionLsdEnabled
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+
+    /// 连接设置变更后：写盘 + 重启引擎生效（任务不丢）
+    func connectionSettingsDidChange() async {
+        writeConnectionSettingsFile()
+        await restartEngine()
     }
 
     /// 把 app 设置推送到引擎（下载目录 / 全局限速）；

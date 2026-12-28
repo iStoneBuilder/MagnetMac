@@ -18,6 +18,12 @@ final class AppSettings {
         static let speedLimitUpKBps = "speedLimitUpKBps"
         static let customDaemonPath = "customDaemonPath"
         static let scheduleRule = "scheduleRule"
+        static let connectionUpnpEnabled = "connectionUpnpEnabled"
+        static let connectionPortForwarding = "connectionPortForwarding"
+        static let connectionPeer6Enabled = "connectionPeer6Enabled"
+        static let connectionLsdEnabled = "connectionLsdEnabled"
+        static let connectionPeerLimitGlobal = "connectionPeerLimitGlobal"
+        static let connectionPeerLimitPerTorrent = "connectionPeerLimitPerTorrent"
     }
 
     /// 默认下载目录（新任务用）
@@ -45,6 +51,31 @@ final class AppSettings {
         didSet { defaults.set(speedLimitUpKBps, forKey: Key.speedLimitUpKBps) }
     }
 
+    /// 端口映射（UPnP）：让外网 peer 主动连入
+    var connectionUpnpEnabled: Bool {
+        didSet { defaults.set(connectionUpnpEnabled, forKey: Key.connectionUpnpEnabled) }
+    }
+    /// 端口转发（NAT-PMP 等）
+    var connectionPortForwarding: Bool {
+        didSet { defaults.set(connectionPortForwarding, forKey: Key.connectionPortForwarding) }
+    }
+    /// IPv6 peer
+    var connectionPeer6Enabled: Bool {
+        didSet { defaults.set(connectionPeer6Enabled, forKey: Key.connectionPeer6Enabled) }
+    }
+    /// 局域网发现（LSD）
+    var connectionLsdEnabled: Bool {
+        didSet { defaults.set(connectionLsdEnabled, forKey: Key.connectionLsdEnabled) }
+    }
+    /// 全局连接数上限
+    var connectionPeerLimitGlobal: Int {
+        didSet { defaults.set(connectionPeerLimitGlobal, forKey: Key.connectionPeerLimitGlobal) }
+    }
+    /// 单任务连接数上限
+    var connectionPeerLimitPerTorrent: Int {
+        didSet { defaults.set(connectionPeerLimitPerTorrent, forKey: Key.connectionPeerLimitPerTorrent) }
+    }
+
     /// transmission-daemon 自定义路径；空字符串 = 自动探测
     var customDaemonPath: String {
         didSet { defaults.set(customDaemonPath, forKey: Key.customDaemonPath) }
@@ -67,6 +98,12 @@ final class AppSettings {
         self.speedLimitUpEnabled = stored.object(forKey: Key.speedLimitUpEnabled) as? Bool ?? false
         self.speedLimitUpKBps = max(stored.object(forKey: Key.speedLimitUpKBps) as? Int ?? 1024, 1)
         self.customDaemonPath = stored.string(forKey: Key.customDaemonPath) ?? ""
+        self.connectionUpnpEnabled = stored.object(forKey: Key.connectionUpnpEnabled) as? Bool ?? true
+        self.connectionPortForwarding = stored.object(forKey: Key.connectionPortForwarding) as? Bool ?? true
+        self.connectionPeer6Enabled = stored.object(forKey: Key.connectionPeer6Enabled) as? Bool ?? true
+        self.connectionLsdEnabled = stored.object(forKey: Key.connectionLsdEnabled) as? Bool ?? true
+        self.connectionPeerLimitGlobal = max(stored.object(forKey: Key.connectionPeerLimitGlobal) as? Int ?? 800, 1)
+        self.connectionPeerLimitPerTorrent = max(stored.object(forKey: Key.connectionPeerLimitPerTorrent) as? Int ?? 150, 1)
 
         if let data = stored.data(forKey: Key.scheduleRule),
            let rule = try? JSONDecoder().decode(ScheduleRule.self, from: data) {
