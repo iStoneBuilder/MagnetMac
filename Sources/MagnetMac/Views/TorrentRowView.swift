@@ -16,7 +16,13 @@ struct TorrentRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 KindBadge(label: unified.kindLabel)
+                // 双键查缓存：先名称后 info-hash（元数据重命名后名称变、hash 不变）
+                let hashKey: String? = {
+                    if case .bt(let torrent) = unified { return torrent.hashString }
+                    return nil
+                }()
                 let translated = coordinator.titleTranslationCache[unified.name]
+                    ?? hashKey.flatMap { coordinator.titleTranslationCache[$0] }
                 Text(translated ?? unified.name)
                     .lineLimit(1)
                     .truncationMode(.middle)

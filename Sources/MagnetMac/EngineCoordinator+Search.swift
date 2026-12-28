@@ -103,19 +103,30 @@ extension EngineCoordinator {
     /// 中文/已缓存标题跳过；后台静默执行，译完行内自动刷新
     func translateTorrentNamesIfNeeded() {
         guard !torrentNameTranslationInFlight else { return }
-        let names = Array(Set(unifiedTorrents.map(\.name)))
-            .filter { !SearchQueryHints.containsCJK($0) && titleTranslationCache[$0] == nil }
+        let pending = unifiedTorrents
+            .filter { item in
+                guard !SearchQueryHints.containsCJK(item.name) else { return false }
+                if titleTranslationCache[item.name] != nil { return false }
+                if case .bt(let torrent) = item,
+                   let hash = torrent.hashString,
+                   titleTranslationCache[hash] != nil { return false }
+                return true
+            }
             .prefix(50)
-        guard !names.isEmpty else {
+        guard !pending.isEmpty else {
             LocalTranslator.log("no pending names")
             return
         }
-        LocalTranslator.log("pending \(names.count)")
+        LocalTranslator.log("pending \(pending.count)")
         torrentNameTranslationInFlight = true
         Task {
-            for name in names {
-                if let chinese = await TitleTranslator.toChinese(name) {
-                    titleTranslationCache[name] = chinese
+            for item in pending {
+                if let chinese = await TitleTranslator.toChinese(item.name) {
+                    titleTranslationCache[item.name] = chinese
+                    // 双键：info-hash 不随元数据重命名变化，行内持续命中
+                    if case .bt(let torrent) = item, let hash = torrent.hashString {
+                        titleTranslationCache[hash] = chinese
+                    }
                     UserDefaults.standard.set(titleTranslationCache, forKey: EngineCoordinator.translationCacheKey)
                 }
             }
@@ -281,7 +292,11 @@ enum LocalTranslator {
               let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String else { return nil }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        guard !trimmed.isEmpty else { return nil }
+        // 与原文相同（含空白/大小写差异）的译文不入库，避免行内显示「译了等于没译」
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: " ", with: "").lowercased() }
+        guard normalize(trimmed) != normalize(text) else { return nil }
+        return trimmed
     }
 
     /// app 退出时终止子进程
