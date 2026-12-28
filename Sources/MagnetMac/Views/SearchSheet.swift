@@ -157,40 +157,49 @@ struct SearchSheet: View {
                 Spacer()
             }
         } else {
-            List(coordinator.searchResults) { result in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(result.name)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+            // ScrollView + 自绘整宽分割线：List 默认 inset 样式的行分割线左侧不完整
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(coordinator.searchResults.enumerated()), id: \.element.id) { index, result in
+                        if index > 0 {
+                            Divider()
+                        }
                         HStack(spacing: 10) {
-                            Text(DisplayFormatter.size(bytes: result.sizeBytes))
-                            Label("\(result.seeders)", systemImage: "arrow.up")
-                            Label("\(result.leechers)", systemImage: "arrow.down")
-                            Text(result.sourceName)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("复制磁力") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(result.magnetLink, forType: .string)
-                    }
-                    Button("添加") {
-                        Task {
-                            if await coordinator.addSearchResult(result) {
-                                withAnimation(.easeOut(duration: 0.2)) { addedToast = true }
-                                // 提示短暂可见后自动关闭搜索面板
-                                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                                dismiss()
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(result.name)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                HStack(spacing: 10) {
+                                    Text(DisplayFormatter.size(bytes: result.sizeBytes))
+                                    Label("\(result.seeders)", systemImage: "arrow.up")
+                                    Label("\(result.leechers)", systemImage: "arrow.down")
+                                    Text(result.sourceName)
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
+                            Spacer()
+                            Button("复制磁力") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(result.magnetLink, forType: .string)
+                            }
+                            Button("添加") {
+                                Task {
+                                    if await coordinator.addSearchResult(result) {
+                                        withAnimation(.easeOut(duration: 0.2)) { addedToast = true }
+                                        // 提示短暂可见后自动关闭搜索面板
+                                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                                        dismiss()
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
-                .padding(.vertical, 2)
             }
         }
     }
