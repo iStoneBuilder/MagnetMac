@@ -53,12 +53,28 @@ struct SearchSheet: View {
             .padding()
 
             if SearchQueryHints.containsCJK(query) {
-                Label("当前源以英文关键词索引为主：中文查询能被正常接收与解析（编码/参数/解析均已实测验证），但语义匹配有限，结果常与关键词无关。建议改用英文关键词（如影片英文片名）以获得更准确结果。",
-                      systemImage: "info.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal)
-                    .padding(.bottom, 6)
+                if let translated = coordinator.lastTranslatedQuery {
+                    Label("已自动翻译为英文检索：\(translated)（源站为英文索引，翻译提升命中率）",
+                          systemImage: "arrow.left.arrow.right.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal)
+                        .padding(.bottom, 6)
+                } else if coordinator.hasSearched {
+                    Label("翻译服务不可用，本次按原中文关键词检索，命中率可能有限；建议改用英文关键词（如影片英文片名）。",
+                          systemImage: "info.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal)
+                        .padding(.bottom, 6)
+                } else {
+                    Label("中文关键词将自动翻译为英文后检索（源站为英文索引）",
+                          systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                        .padding(.bottom, 6)
+                }
             }
 
             Divider()

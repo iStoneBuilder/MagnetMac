@@ -199,6 +199,33 @@ final class TorrentDisplayStatusTests: XCTestCase {
     }
 }
 
+final class QueryTranslatorTests: XCTestCase {
+
+    /// MyMemory 真实响应形状：翻译成功
+    func testParseTranslatedTextSuccess() throws {
+        let fixture = """
+        {"responseData":{"translatedText":"The Wandering Earth","numTranslation":"1"}}
+        """.data(using: .utf8)!
+        XCTAssertEqual(QueryTranslator.parseTranslatedText(fixture, original: "流浪地球"), "The Wandering Earth")
+    }
+
+    /// HTML 实体应被还原
+    func testParseTranslatedTextUnescapesEntities() throws {
+        let fixture = #"{"responseData":{"translatedText":"Rock &amp; Roll &#39;Live&#39;"}}"#
+            .data(using: .utf8)!
+        XCTAssertEqual(QueryTranslator.parseTranslatedText(fixture, original: "摇滚"), "Rock & Roll 'Live'")
+    }
+
+    /// 空结果/与原查询相同/坏 JSON 均视为失败（调用方回退原查询）
+    func testParseTranslatedTextRejectsEmptyAndSame() throws {
+        XCTAssertNil(QueryTranslator.parseTranslatedText(
+            #"{"responseData":{"translatedText":"  "}}"#.data(using: .utf8)!, original: "abc"))
+        XCTAssertNil(QueryTranslator.parseTranslatedText(
+            #"{"responseData":{"translatedText":"abc"}}"#.data(using: .utf8)!, original: "abc"))
+        XCTAssertNil(QueryTranslator.parseTranslatedText("not json".data(using: .utf8)!, original: "abc"))
+    }
+}
+
 final class SeedPolicyTests: XCTestCase {
     private func item(mode: Int, limit: Double, status: TorrentStatus) -> TorrentItem {
         TorrentItem(id: 1, name: "t", status: status, progress: 1.0, seedRatioLimit: limit, seedRatioMode: mode)

@@ -84,6 +84,41 @@ public enum SearchQueryHints {
     }
 }
 
+/// 查询翻译：TPB 为英文索引，CJK 查询先翻译为英文再搜索可大幅提升命中率。
+/// 用 MyMemory 免费翻译端点（大陆网络实测可达；Google 翻译端点不可用）。
+public enum QueryTranslator {
+    /// 把查询翻译为英文；失败/空结果返回 nil（调用方回退原查询）
+    public static func toEnglish(_ query: String, urlSession: URLSession = .shared) async -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard var components = URLComponents(string: "https://api.mymemory.translated.net/get") else { return nil }
+        components.queryItems = [
+            URLQueryItem(name: "q", value: trimmed),
+            URLQueryItem(name: "langpair", value: "zh-CN|en"),
+        ]
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue("MagnetMac/0.2", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await urlSession.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.parseTranslatedText(data, original: trimmed)
+    }
+
+    /// 解析 MyMemory JSON（纯函数，便于测试）；空结果/与原查询相同视为失败
+    public static func parseTranslatedText(_ data: Data, original: String) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let responseData = obj["responseData"] as? [String: Any],
+              let translated = responseData["translatedText"] as? String else { return nil }
+        let trimmed = translated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.lowercased() != original.lowercased() else { return nil }
+        return trimmed
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+    }
+}
+
 /// 搜索引擎协议：UI 只依赖协议，provider 可替换/扩展
 public protocol TorrentSearchProvider: Sendable {
     var name: String { get }

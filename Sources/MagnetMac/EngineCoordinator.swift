@@ -135,6 +135,8 @@ final class EngineCoordinator {
     var isSearching = false
     var searchError: String?
     var hasSearched = false
+    /// 本次搜索实际使用的英文关键词（CJK 查询自动翻译；nil 表示未翻译）
+    var lastTranslatedQuery: String? = nil
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
     // MARK: 内容面板（任务内文件列表）

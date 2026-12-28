@@ -8,6 +8,7 @@ extension EngineCoordinator {
         searchResults = []
         searchError = nil
         hasSearched = false
+        lastTranslatedQuery = nil
     }
 
     /// 执行搜索；错误映射为中文文案存入 searchError
@@ -18,7 +19,15 @@ extension EngineCoordinator {
         searchError = nil
         defer { isSearching = false }
         do {
-            searchResults = try await searchProvider.search(query: trimmed, category: category)
+            // CJK 查询自动翻译为英文再搜索（TPB 英文索引）；翻译失败回退原查询
+            var effective = trimmed
+            lastTranslatedQuery = nil
+            if SearchQueryHints.containsCJK(trimmed),
+               let english = await QueryTranslator.toEnglish(trimmed) {
+                effective = english
+                lastTranslatedQuery = english
+            }
+            searchResults = try await searchProvider.search(query: effective, category: category)
             hasSearched = true
         } catch {
             searchResults = []
