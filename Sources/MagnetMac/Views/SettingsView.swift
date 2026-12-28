@@ -261,6 +261,7 @@ private struct ConnectionPane: View {
                 Toggle("端口转发（NAT-PMP）", isOn: $settings.connectionPortForwarding)
                 Toggle("IPv6 peer", isOn: $settings.connectionPeer6Enabled)
                 Toggle("局域网发现（LSD）", isOn: $settings.connectionLsdEnabled)
+                Toggle("Tracker 注入（老种子提速）", isOn: $settings.connectionTrackerInjectionEnabled)
 
                 Divider()
 
@@ -290,6 +291,9 @@ private struct ConnectionPane: View {
         .onChange(of: settings.connectionPortForwarding) { _, _ in reload() }
         .onChange(of: settings.connectionPeer6Enabled) { _, _ in reload() }
         .onChange(of: settings.connectionLsdEnabled) { _, _ in reload() }
+        .onChange(of: settings.connectionTrackerInjectionEnabled) { _, on in
+            if on { Task { await coordinator.injectTrackersToAll() } }
+        }
         .onChange(of: settings.connectionPeerLimitGlobal) { _, _ in reload() }
         .onChange(of: settings.connectionPeerLimitPerTorrent) { _, _ in reload() }
     }

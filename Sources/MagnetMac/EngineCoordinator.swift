@@ -282,6 +282,7 @@ final class EngineCoordinator {
             engineMissing = false
             engineState = await engine.currentState()
             await applySettingsToEngine()
+            await injectTrackersToAll()
             await scheduler.updateRule(settings.scheduleRule)
             await applyNoSeedPolicyToExisting()
         } catch {
@@ -430,6 +431,37 @@ final class EngineCoordinator {
 
     // MARK: 用户操作
 
+    /// 常用公共 tracker（ngosang trackers_best 头部，udp 协议）
+    static let curatedTrackers: [String] = [
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://open.tracker.cl:1337/announce",
+        "udp://tracker.qu.ax:6969/announce",
+        "udp://tracker.theoks.net:6969/announce",
+        "udp://tracker-udp.gbitt.info:80/announce",
+        "udp://tracker.startwork.cv:1337/announce",
+        "udp://tracker.bittor.pw:1337/announce",
+        "udp://tracker.corpscorp.online:80/announce",
+        "udp://tracker.dler.org:6969/announce",
+    ]
+
+    /// tracker 注入：把常用 tracker 合并进任务（transmission 的 trackerList 是全量替换语义，先读后合并去重再写回）
+    func injectTrackersToAll(ids: Set<Int>? = nil) async {
+        guard settings.connectionTrackerInjectionEnabled else { return }
+        guard let lists = try? await engine.torrentTrackerLists() else { return }
+        for (id, existing) in lists {
+            if let ids, !ids.contains(id) { continue }
+            var merged = existing
+            for tracker in Self.curatedTrackers where !merged.contains(tracker) {
+                merged.append(tracker)
+            }
+            guard merged.count > existing.count else { continue }
+            try? await engine.setTorrentTrackerList(id: id, list: merged)
+        }
+    }
+
     @discardableResult
     func addMagnet(_ link: String) async -> Int? {
         isAdding = true
@@ -437,6 +469,7 @@ final class EngineCoordinator {
         do {
             let id = try await engine.addTorrent(.magnet(link, downloadDir: settings.downloadDirectory))
             await applyNoSeedPolicy(torrentID: id)
+            await injectTrackersToAll(ids: [id])
             lastError = nil
             return id
         } catch {
@@ -453,6 +486,7 @@ final class EngineCoordinator {
             let data = try Data(contentsOf: url)
             let id = try await engine.addTorrent(.torrent(data, downloadDir: settings.downloadDirectory))
             await applyNoSeedPolicy(torrentID: id)
+            await injectTrackersToAll(ids: [id])
             lastError = nil
             return id
         } catch {

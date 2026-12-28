@@ -24,6 +24,7 @@ final class AppSettings {
         static let connectionLsdEnabled = "connectionLsdEnabled"
         static let connectionPeerLimitGlobal = "connectionPeerLimitGlobal"
         static let connectionPeerLimitPerTorrent = "connectionPeerLimitPerTorrent"
+        static let connectionTrackerInjectionEnabled = "connectionTrackerInjectionEnabled"
     }
 
     /// 默认下载目录（新任务用）
@@ -75,6 +76,10 @@ final class AppSettings {
     var connectionPeerLimitPerTorrent: Int {
         didSet { defaults.set(connectionPeerLimitPerTorrent, forKey: Key.connectionPeerLimitPerTorrent) }
     }
+    /// tracker 注入（给任务合并常用公共 tracker）
+    var connectionTrackerInjectionEnabled: Bool {
+        didSet { defaults.set(connectionTrackerInjectionEnabled, forKey: Key.connectionTrackerInjectionEnabled) }
+    }
 
     /// transmission-daemon 自定义路径；空字符串 = 自动探测
     var customDaemonPath: String {
@@ -104,6 +109,7 @@ final class AppSettings {
         self.connectionLsdEnabled = stored.object(forKey: Key.connectionLsdEnabled) as? Bool ?? true
         self.connectionPeerLimitGlobal = max(stored.object(forKey: Key.connectionPeerLimitGlobal) as? Int ?? 800, 1)
         self.connectionPeerLimitPerTorrent = max(stored.object(forKey: Key.connectionPeerLimitPerTorrent) as? Int ?? 150, 1)
+        self.connectionTrackerInjectionEnabled = stored.object(forKey: Key.connectionTrackerInjectionEnabled) as? Bool ?? true
 
         if let data = stored.data(forKey: Key.scheduleRule),
            let rule = try? JSONDecoder().decode(ScheduleRule.self, from: data) {

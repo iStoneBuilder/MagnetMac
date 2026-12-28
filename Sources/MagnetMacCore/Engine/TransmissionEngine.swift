@@ -27,6 +27,13 @@ public protocol TorrentEngine: Sendable {
     func setSeedRatio(id: Int, limit: Double, enabled: Bool) async throws
     /// 拉取全部任务快照
     func torrents() async throws -> [TorrentItem]
+
+    /// 所有任务的 tracker 列表（id → tracker URL 数组）
+    func torrentTrackerLists() async throws -> [Int: [String]]
+
+    /// 全量替换某任务的 tracker 列表（transmission 语义：覆盖而非追加）
+    func setTorrentTrackerList(id: Int, list: [String]) async throws
+
     /// 读取会话设置
     func sessionSettings() async throws -> SessionSettings
     /// 写入会话设置（默认下载目录 / 全局限速 / 队列）
@@ -35,6 +42,17 @@ public protocol TorrentEngine: Sendable {
     func sessionStats() async throws -> SessionStats
     /// 当前 daemon 子进程 pid（未运行时为 nil）
     func daemonPID() async -> Int32?
+}
+
+extension TorrentEngine {
+    /// 默认实现：引擎不支持 tracker 读写（测试替身等走此分支）
+    public func torrentTrackerLists() async throws -> [Int: [String]] {
+        throw EngineError.engine("当前引擎不支持 tracker 读取")
+    }
+
+    public func setTorrentTrackerList(id: Int, list: [String]) async throws {
+        throw EngineError.engine("当前引擎不支持 tracker 写入")
+    }
 }
 
 /// transmission-daemon 引擎适配器（JSON-RPC + 受管子进程）
@@ -331,6 +349,34 @@ public actor TransmissionEngine: TorrentEngine {
             return []
         }
         return rawList.compactMap { TorrentItem(raw: $0) }
+    }
+
+    public func torrentTrackerLists() async throws -> [Int: [String]] {
+        let client = try requireRPC()
+        let response = try await client.call(method: "torrent-get", arguments: [
+            "fields": ["id", "trackerList"],
+        ])
+        guard let rawList = response["torrents"] as? [[String: Any]] else {
+            return [:]
+        }
+        var result: [Int: [String]] = [:]
+        for raw in rawList {
+            guard let id = (raw["id"] as? NSNumber)?.intValue else { continue }
+            let text = raw["trackerList"] as? String ?? ""
+            result[id] = text
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+        return result
+    }
+
+    public func setTorrentTrackerList(id: Int, list: [String]) async throws {
+        let client = try requireRPC()
+        _ = try await client.call(method: "torrent-set", arguments: [
+            "ids": [id],
+            "trackerList": list.joined(separator: "\n"),
+        ])
     }
 
     // MARK: - 会话设置与统计
