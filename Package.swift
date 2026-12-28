@@ -16,7 +16,11 @@ let package = Package(
         .executableTarget(
             name: "MagnetMac",
             dependencies: ["MagnetMacCore"],
-            path: "Sources/MagnetMac"
+            path: "Sources/MagnetMac",
+            // Translation 框架仅 macOS 26+ 存在；弱链保证旧系统上 app 仍可启动
+            linkerSettings: [
+                .unsafeFlags(["-weak_framework", "Translation"]),
+            ]
         ),
         // 无头验收工具：驱动真实引擎跑完整磁力链流程（不进 .app 包）
         .executableTarget(

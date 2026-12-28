@@ -1,4 +1,5 @@
 import Foundation
+import Translation
 import MagnetMacCore
 
 /// 阶段二扩展：内置搜索的协调器入口（状态存于基类，方法在此）
@@ -26,7 +27,7 @@ extension EngineCoordinator {
             var effective = trimmed
             lastTranslatedQuery = nil
             if SearchQueryHints.containsCJK(trimmed),
-               let english = await QueryTranslator.toEnglish(trimmed) {
+               let english = await TitleTranslator.toEnglish(trimmed) {
                 effective = english
                 lastTranslatedQuery = english
             }
@@ -65,10 +66,10 @@ extension EngineCoordinator {
         isTranslatingResults = true
         Task {
             for item in pending {
-                var chinese = await QueryTranslator.toChinese(item.name)
+                var chinese = await TitleTranslator.toChinese(item.name)
                 // 失败重试一次（瞬时限流/超时）
                 if chinese == nil {
-                    chinese = await QueryTranslator.toChinese(item.name)
+                    chinese = await TitleTranslator.toChinese(item.name)
                 }
                 if let chinese {
                     resultNameTranslations[item.id] = chinese
@@ -108,12 +109,68 @@ extension EngineCoordinator {
         torrentNameTranslationInFlight = true
         Task {
             for name in names {
-                if let chinese = await QueryTranslator.toChinese(name) {
+                if let chinese = await TitleTranslator.toChinese(name) {
                     titleTranslationCache[name] = chinese
                     UserDefaults.standard.set(titleTranslationCache, forKey: EngineCoordinator.translationCacheKey)
                 }
             }
             torrentNameTranslationInFlight = false
         }
+    }
+}
+
+// MARK: 翻译后端链路（端上优先，MyMemory 回退）
+
+/// 端上翻译（macOS 26+ Translation 框架）：免费、无额度、离线；
+/// 需要系统已装对应语言包（系统「翻译」App 一次性下载）；
+/// 未安装时 translate 抛 notInstalled——捕获后返回 nil 由调用方回退在线通道
+@available(macOS 26.0, *)
+actor OnDeviceTranslator {
+    static let shared = OnDeviceTranslator()
+    private var session: TranslationSession?
+
+    private func ensureSession(source: Locale.Language, target: Locale.Language) throws -> TranslationSession {
+        if let session, session.sourceLanguage == source, session.targetLanguage == target {
+            return session
+        }
+        let session = TranslationSession(installedSource: source, target: target)
+        self.session = session
+        return session
+    }
+
+    func translate(_ text: String, source: String, target: String) async -> String? {
+        do {
+            let session = try ensureSession(source: Locale.Language(identifier: source),
+                                            target: Locale.Language(identifier: target))
+            let response = try await session.translate(text)
+            let trimmed = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.lowercased() != text.lowercased() else { return nil }
+            return trimmed
+        } catch {
+            // notInstalled / 模型瞬时故障：返回 nil 回退在线通道
+            return nil
+        }
+    }
+}
+
+/// 翻译后端链路：端上翻译优先（免费、无额度、离线）；
+/// 语言包未装/旧系统/端上失败时回退 MyMemory 在线端点
+enum TitleTranslator {
+    static func toChinese(_ text: String) async -> String? {
+        if #available(macOS 26.0, *) {
+            if let result = await OnDeviceTranslator.shared.translate(text, source: "en", target: "zh-Hans") {
+                return result
+            }
+        }
+        return await QueryTranslator.toChinese(text)
+    }
+
+    static func toEnglish(_ text: String) async -> String? {
+        if #available(macOS 26.0, *) {
+            if let result = await OnDeviceTranslator.shared.translate(text, source: "zh-Hans", target: "en") {
+                return result
+            }
+        }
+        return await QueryTranslator.toEnglish(text)
     }
 }
