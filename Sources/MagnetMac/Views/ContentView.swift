@@ -134,29 +134,38 @@ struct ContentView: View {
 
     // MARK: 工具栏
 
-    /// 自绘分段筛选控件：胶囊容器 + 选中态强调色填充 + 切换动画
+    /// 自绘分段筛选控件：胶囊容器 + 选中指示器滑动切换
     private var filterSegmentControl: some View {
-        HStack(spacing: 2) {
-            ForEach(TorrentListFilter.allCases) { filter in
-                let selected = listFilter == filter
-                Button {
-                    filterRaw = filter.rawValue
-                } label: {
-                    Text(filter.displayName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(selected ? Color.white : Color.secondary)
-                        .frame(width: 76)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(selected ? Color.accentColor : Color.clear)
-                        )
-                        .contentShape(Rectangle())
+        let filters = TorrentListFilter.allCases
+        let segmentWidth: CGFloat = 76
+        let spacing: CGFloat = 2
+        let selectedIndex = filters.firstIndex(of: listFilter) ?? 0
+
+        return ZStack(alignment: .leading) {
+            // 滑动指示器：单一强调色块垫在文字下层，切换时平滑划过两个分段之间
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.accentColor)
+                .frame(width: segmentWidth)
+                .offset(x: CGFloat(selectedIndex) * (segmentWidth + spacing))
+
+            HStack(spacing: spacing) {
+                ForEach(filters) { filter in
+                    let selected = listFilter == filter
+                    Button {
+                        filterRaw = filter.rawValue
+                    } label: {
+                        Text(filter.displayName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(selected ? Color.white : Color.secondary)
+                            .frame(width: segmentWidth)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(selected ? "当前查看：\(filter.displayName)" : "切换到\(filter.displayName)")
+                    .accessibilityLabel("按\(filter.displayName)筛选")
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
-                .buttonStyle(.plain)
-                .help(selected ? "当前查看：\(filter.displayName)" : "切换到\(filter.displayName)")
-                .accessibilityLabel("按\(filter.displayName)筛选")
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
             }
         }
         .padding(2)
@@ -164,7 +173,7 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.primary.opacity(0.08))
         )
-        .animation(.easeOut(duration: 0.15), value: filterRaw)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: filterRaw)
     }
 
     @ToolbarContentBuilder
