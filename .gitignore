@@ -18,3 +18,8 @@ xcuserdata/
 *.local.xcconfig
 handoff/
 Resources/AppIcon.iconset/
+
+# llama.cpp 构建缓存（build.sh 幂等生成，不入仓库）
+Scripts/.llama-src/
+Scripts/.llama-build/
+build/translate/
