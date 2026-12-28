@@ -61,9 +61,7 @@ struct SearchSheet: View {
                         .padding(.horizontal)
                         .padding(.bottom, 6)
                 } else if coordinator.hasSearched {
-                    Label(QueryTranslator.quotaExhausted
-                          ? "今日免费翻译额度已用完（约 24 小时后恢复），本次按原中文关键词检索；在系统设置下载端上翻译语言包可永久免费翻译"
-                          : "翻译服务不可用，本次按原中文关键词检索，命中率可能有限；建议改用英文关键词（如影片英文片名）。",
+                    Label("系统端上翻译语言包未安装，本次按原中文关键词检索；在系统设置安装英⇄中语言包后启用端上翻译（免费、离线、无额度）",
                           systemImage: "info.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
@@ -85,7 +83,7 @@ struct SearchSheet: View {
                         && !SearchQueryHints.containsCJK($0.name)
                 }.count
                 if failedTitles > 0 {
-                    Label("\(failedTitles) 条标题翻译失败（免费翻译端点限流/额度），保留原文",
+                    Label("\(failedTitles) 条标题未翻译（系统端上翻译语言包未安装），保留原文",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)

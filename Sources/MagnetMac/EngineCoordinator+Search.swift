@@ -153,24 +153,16 @@ actor OnDeviceTranslator {
     }
 }
 
-/// 翻译后端链路：端上翻译优先（免费、无额度、离线）；
-/// 语言包未装/旧系统/端上失败时回退 MyMemory 在线端点
+/// 翻译后端：仅端上 Translation（免费、无额度、离线）；
+/// 按用户要求不再调用 MyMemory 在线接口；端上不可用/语言包未装时返回 nil 保留原文
 enum TitleTranslator {
     static func toChinese(_ text: String) async -> String? {
-        if #available(macOS 26.0, *) {
-            if let result = await OnDeviceTranslator.shared.translate(text, source: "en", target: "zh-Hans") {
-                return result
-            }
-        }
-        return await QueryTranslator.toChinese(text)
+        guard #available(macOS 26.0, *) else { return nil }
+        return await OnDeviceTranslator.shared.translate(text, source: "en", target: "zh-Hans")
     }
 
     static func toEnglish(_ text: String) async -> String? {
-        if #available(macOS 26.0, *) {
-            if let result = await OnDeviceTranslator.shared.translate(text, source: "zh-Hans", target: "en") {
-                return result
-            }
-        }
-        return await QueryTranslator.toEnglish(text)
+        guard #available(macOS 26.0, *) else { return nil }
+        return await OnDeviceTranslator.shared.translate(text, source: "zh-Hans", target: "en")
     }
 }
