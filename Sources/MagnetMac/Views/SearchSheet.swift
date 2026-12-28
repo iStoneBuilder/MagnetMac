@@ -28,6 +28,8 @@ struct SearchSheet: View {
     @State private var category: SearchCategory = .all
     /// 截图钩子预填的初始查询（经 onAppear 注入：@State 初值在 sheet 首次构建后不再更新）
     let initialQuery: String
+    /// 「添加成功」toast（添加成功后短暂显示）
+    @State private var addedToast = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,6 +77,20 @@ struct SearchSheet: View {
             .padding()
         }
         .frame(width: 680, height: 440)
+        .overlay(alignment: .top) {
+            if addedToast {
+                Label("添加成功，任务已加入下载列表", systemImage: "checkmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.green.opacity(0.5)))
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
         .onAppear {
             if !initialQuery.isEmpty && query.isEmpty {
                 query = initialQuery
@@ -146,7 +162,13 @@ struct SearchSheet: View {
                         NSPasteboard.general.setString(result.magnetLink, forType: .string)
                     }
                     Button("添加") {
-                        Task { await coordinator.addSearchResult(result) }
+                        Task {
+                            if await coordinator.addSearchResult(result) {
+                                withAnimation(.easeOut(duration: 0.2)) { addedToast = true }
+                                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                                withAnimation(.easeIn(duration: 0.25)) { addedToast = false }
+                            }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)

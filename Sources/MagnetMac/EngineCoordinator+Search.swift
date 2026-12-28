@@ -28,7 +28,9 @@ extension EngineCoordinator {
     }
 
     /// 将搜索结果作为磁力链接加入下载
-    func addSearchResult(_ result: TorrentSearchResult) async {
-        _ = await addMagnet(result.magnetLink)
+    /// 添加搜索结果为磁力任务；返回是否成功（供面板「添加成功」提示用）
+    @discardableResult
+    func addSearchResult(_ result: TorrentSearchResult) async -> Bool {
+        await addMagnet(result.magnetLink) != nil
     }
 }
