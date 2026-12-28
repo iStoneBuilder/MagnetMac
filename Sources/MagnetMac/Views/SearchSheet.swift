@@ -165,8 +165,9 @@ struct SearchSheet: View {
                         Task {
                             if await coordinator.addSearchResult(result) {
                                 withAnimation(.easeOut(duration: 0.2)) { addedToast = true }
-                                try? await Task.sleep(nanoseconds: 1_800_000_000)
-                                withAnimation(.easeIn(duration: 0.25)) { addedToast = false }
+                                // 提示短暂可见后自动关闭搜索面板
+                                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                                dismiss()
                             }
                         }
                     }
