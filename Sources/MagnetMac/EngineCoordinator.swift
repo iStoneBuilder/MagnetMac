@@ -437,9 +437,9 @@ final class EngineCoordinator {
     private func updatePowerAssertion(_ active: Bool) {
         if active, powerAssertionID == 0 {
             var id: IOPMAssertionID = 0
-            if IOPMAssertionCreateWithName("MagnetMacDownload" as CFString,
+            if IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString,
                                            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                           "MagnetMac is downloading torrents" as CFString,
+                                           "MagnetMacDownload" as CFString,
                                            &id) == kIOReturnSuccess {
                 powerAssertionID = id
             }
