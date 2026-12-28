@@ -178,81 +178,82 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            filterSegmentControl
+        ToolbarItem(placement: .primaryAction) {
+            // 全部控件收进同一 HStack：按钮间距统一 4pt（系统默认工具栏间距的一半）
+            HStack(spacing: 4) {
+                filterSegmentControl
 
-            Button {
-                let dir = coordinator.settings.downloadDirectory
-                if !dir.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
-            } label: {
-                Image(systemName: "folder")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("查看文件")
-            .help("打开默认下载文件夹")
+                Button {
+                    let dir = coordinator.settings.downloadDirectory
+                    if !dir.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("查看文件")
+                .help("打开默认下载文件夹")
 
-            Button {
-                searchRequest = SearchRequest(initialQuery: "")
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("搜索")
-            .help("搜索种子 / 磁力资源")
-            .keyboardShortcut("f", modifiers: .command)
+                Button {
+                    searchRequest = SearchRequest(initialQuery: "")
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("搜索")
+                .help("搜索种子 / 磁力资源")
+                .keyboardShortcut("f", modifiers: .command)
 
-            Button {
-                showAddSheet = true
-            } label: {
-                Image(systemName: "plus")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("添加任务")
-            .help("添加磁力链接、http(s) 直链或 .torrent 文件")
-            .keyboardShortcut("n", modifiers: .command)
+                Button {
+                    showAddSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("添加任务")
+                .help("添加磁力链接、http(s) 直链或 .torrent 文件")
+                .keyboardShortcut("n", modifiers: .command)
 
-            Button {
-                guard canResume else { toolbarNotice = "请先选中处于「已暂停」的任务"; return }
-                Task { await coordinator.resumeUnified(Array(selection)) }
-            } label: {
-                Image(systemName: "play")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("继续")
-            .opacity(canResume ? 1 : 0.4)
-            .help("继续选中的任务")
+                Button {
+                    guard canResume else { toolbarNotice = "请先选中处于「已暂停」的任务"; return }
+                    Task { await coordinator.resumeUnified(Array(selection)) }
+                } label: {
+                    Image(systemName: "play")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("继续")
+                .opacity(canResume ? 1 : 0.4)
+                .help("继续选中的任务")
 
-            Button {
-                guard canPause else { toolbarNotice = "请先选中下载中/做种的任务"; return }
-                Task { await coordinator.pauseUnified(Array(selection)) }
-            } label: {
-                Image(systemName: "pause")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("暂停")
-            .opacity(canPause ? 1 : 0.4)
-            .help("暂停选中的任务")
+                Button {
+                    guard canPause else { toolbarNotice = "请先选中下载中/做种的任务"; return }
+                    Task { await coordinator.pauseUnified(Array(selection)) }
+                } label: {
+                    Image(systemName: "pause")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("暂停")
+                .opacity(canPause ? 1 : 0.4)
+                .help("暂停选中的任务")
 
-            Button(role: .destructive) {
-                guard canDelete else { toolbarNotice = "请先选择要删除的任务"; return }
-                showDeleteConfirm = true
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("删除")
-            .opacity(canDelete ? 1 : 0.4)
-            .help("删除选中的任务")
-        }
+                Button(role: .destructive) {
+                    guard canDelete else { toolbarNotice = "请先选择要删除的任务"; return }
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("删除")
+                .opacity(canDelete ? 1 : 0.4)
+                .help("删除选中的任务")
 
-        ToolbarItem(placement: .automatic) {
-            // 设置按钮：与其余工具栏按钮统一为同尺寸图标方块
-            SettingsLink {
-                Image(systemName: "gearshape.fill")
+                // 设置按钮：与其余工具栏按钮统一为同尺寸图标方块
+                SettingsLink {
+                    Image(systemName: "gearshape.fill")
+                }
+                .buttonStyle(ToolbarPressStyle())
+                .accessibilityLabel("设置")
+                .help("设置（⌘,）")
             }
-            .buttonStyle(ToolbarPressStyle())
-            .accessibilityLabel("设置")
-            .help("设置（⌘,）")
         }
     }
 

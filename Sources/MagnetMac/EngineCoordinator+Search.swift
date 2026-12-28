@@ -9,6 +9,7 @@ extension EngineCoordinator {
         searchError = nil
         hasSearched = false
         lastTranslatedQuery = nil
+        resultNameTranslations = [:]
     }
 
     /// 执行搜索；错误映射为中文文案存入 searchError
@@ -29,10 +30,44 @@ extension EngineCoordinator {
             }
             searchResults = try await searchProvider.search(query: effective, category: category)
             hasSearched = true
+            // 中文查询：结果标题同步翻译为中文展示
+            if SearchQueryHints.containsCJK(trimmed) {
+                translateResultNames()
+            }
         } catch {
             searchResults = []
             hasSearched = true
+            resultNameTranslations = [:]
             searchError = error.localizedDescription
+        }
+    }
+
+    /// CJK 查询时把结果标题限并发（每批 5 个）翻译为中文，译完一条回填一条；
+    /// 失败/与原文相同的保留原文，不影响结果展示
+    func translateResultNames() {
+        let pending = searchResults
+            .prefix(30)
+            .filter { resultNameTranslations[$0.id] == nil }
+            .map { (id: $0.id, name: $0.name) }
+        guard !pending.isEmpty else { return }
+        Task {
+            var index = 0
+            while index < pending.count {
+                let batch = Array(pending[index..<min(index + 5, pending.count)])
+                index += 5
+                await withTaskGroup(of: (String, String?).self) { group in
+                    for item in batch {
+                        group.addTask {
+                            (item.id, await QueryTranslator.toChinese(item.name))
+                        }
+                    }
+                    for await (id, chinese) in group {
+                        if let chinese {
+                            resultNameTranslations[id] = chinese
+                        }
+                    }
+                }
+            }
         }
     }
 

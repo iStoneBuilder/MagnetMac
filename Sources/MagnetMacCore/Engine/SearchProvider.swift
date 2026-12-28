@@ -89,12 +89,22 @@ public enum SearchQueryHints {
 public enum QueryTranslator {
     /// 把查询翻译为英文；失败/空结果返回 nil（调用方回退原查询）
     public static func toEnglish(_ query: String, urlSession: URLSession = .shared) async -> String? {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        await translate(query, langpair: "zh-CN|en", urlSession: urlSession)
+    }
+
+    /// 把英文标题翻译为中文；失败/与原文相同返回 nil（调用方保留原文）
+    public static func toChinese(_ text: String, urlSession: URLSession = .shared) async -> String? {
+        await translate(text, langpair: "en|zh-CN", urlSession: urlSession)
+    }
+
+    /// MyMemory 通用翻译请求；失败/空结果/与原文相同返回 nil
+    private static func translate(_ text: String, langpair: String, urlSession: URLSession) async -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         guard var components = URLComponents(string: "https://api.mymemory.translated.net/get") else { return nil }
         components.queryItems = [
             URLQueryItem(name: "q", value: trimmed),
-            URLQueryItem(name: "langpair", value: "zh-CN|en"),
+            URLQueryItem(name: "langpair", value: langpair),
         ]
         guard let url = components.url else { return nil }
         var request = URLRequest(url: url)

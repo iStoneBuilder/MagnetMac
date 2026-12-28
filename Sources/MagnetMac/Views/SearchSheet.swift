@@ -76,6 +76,14 @@ struct SearchSheet: View {
                         .padding(.bottom, 6)
                 }
             }
+            if !coordinator.resultNameTranslations.isEmpty {
+                Label("结果标题已译为中文，悬停标题可查看原文",
+                      systemImage: "text.badge.checkmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.bottom, 6)
+            }
 
             Divider()
 
@@ -166,9 +174,22 @@ struct SearchSheet: View {
                         }
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(result.name)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Text(coordinator.resultNameTranslations[result.id] ?? result.name)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    if coordinator.resultNameTranslations[result.id] != nil {
+                                        Text("译")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.75)))
+                                    }
+                                }
+                                .help(coordinator.resultNameTranslations[result.id] != nil
+                                      ? "原文：\(result.name)"
+                                      : result.name)
                                 HStack(spacing: 10) {
                                     Text(DisplayFormatter.size(bytes: result.sizeBytes))
                                     Label("\(result.seeders)", systemImage: "arrow.up")
