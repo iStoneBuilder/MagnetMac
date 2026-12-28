@@ -52,13 +52,13 @@ extension EngineCoordinator {
     func translateResultNames() {
         translatedResultIds = []
         resultNameTranslations = [:]
-        var pending: [(String, String)] = []
+        var pending: [(id: String, name: String)] = []
         for result in searchResults where !SearchQueryHints.containsCJK(result.name) {
             if let cached = titleTranslationCache[result.name] {
                 resultNameTranslations[result.id] = cached
                 translatedResultIds.insert(result.id)
             } else {
-                pending.append((result.id, result.name))
+                pending.append((id: result.id, name: result.name))
             }
         }
         guard !pending.isEmpty else { return }
