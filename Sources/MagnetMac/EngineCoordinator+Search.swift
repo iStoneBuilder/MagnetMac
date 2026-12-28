@@ -5,8 +5,8 @@ import MagnetMacCore
 
 /// 阶段二扩展：内置搜索的协调器入口（状态存于基类，方法在此）
 extension EngineCoordinator {
-    /// 清空搜索状态（打开搜索面板时调用）
-    func resetSearch() async {
+    /// 清空搜索状态（打开搜索面板时调用）；同步执行，保证面板首帧不残留上一次结果
+    func resetSearch() {
         searchResults = []
         searchError = nil
         hasSearched = false

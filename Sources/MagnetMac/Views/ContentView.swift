@@ -84,6 +84,7 @@ struct ContentView: View {
             // --open-search 截图钩子：启动即打开搜索面板并预填查询
             if let q = SearchSheetRequest.take() {
                 searchRequest = SearchRequest(initialQuery: q)
+                coordinator.resetSearch()
             }
             // 下载列表标题翻译：进入主界面即触发一轮
             coordinator.translateTorrentNamesIfNeeded()
@@ -181,6 +182,12 @@ struct ContentView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: filterRaw)
     }
 
+    /// 打开搜索面板：先同步清空上一次搜索状态，避免面板首帧闪出旧结果
+    private func openSearch(initialQuery: String) {
+        coordinator.resetSearch()
+        searchRequest = SearchRequest(initialQuery: initialQuery)
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
@@ -199,7 +206,7 @@ struct ContentView: View {
                 .help("打开默认下载文件夹")
 
                 Button {
-                    searchRequest = SearchRequest(initialQuery: "")
+                    openSearch(initialQuery: "")
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }

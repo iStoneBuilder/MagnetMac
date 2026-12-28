@@ -126,7 +126,7 @@ struct SearchSheet: View {
             if !initialQuery.isEmpty && query.isEmpty {
                 query = initialQuery
             }
-            Task { await coordinator.resetSearch() }
+            coordinator.resetSearch()
         }
     }
 
