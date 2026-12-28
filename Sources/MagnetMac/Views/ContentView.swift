@@ -50,7 +50,10 @@ struct ContentView: View {
             }
             .listStyle(.inset)
             .overlay {
-                if coordinator.torrents.isEmpty && coordinator.directTasks.isEmpty {
+                if listFilter == .completed && filteredUnified.isEmpty {
+                    // 「已完成」页无数据态：不展示添加任务入口
+                    CompletedEmptyView()
+                } else if coordinator.torrents.isEmpty && coordinator.directTasks.isEmpty {
                     EmptyStateView(showAddSheet: $showAddSheet)
                 } else if filteredUnified.isEmpty {
                     VStack(spacing: 12) {
@@ -355,6 +358,24 @@ struct EmptyStateView: View {
                 .multilineTextAlignment(.center)
             Button("添加任务…") { showAddSheet = true }
                 .buttonStyle(.borderedProminent)
+        }
+        .padding(40)
+    }
+}
+
+/// 「已完成」筛选无数据态：无数据图标 + 提示，不含添加任务入口
+struct CompletedEmptyView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "archivebox")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("暂无已完成任务")
+                .font(.headline)
+            Text("任务下载完成后会自动归集到这里")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .padding(40)
     }

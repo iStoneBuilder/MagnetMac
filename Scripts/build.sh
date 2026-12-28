@@ -114,6 +114,8 @@ cat > "$ROOT/build/entitlements-app.plist" <<'PLIST'
     <true/>
     <key>com.apple.security.network.server</key>
     <true/>
+    <key>com.apple.security.files.downloads.read-write</key>
+    <true/>
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>
 </dict>
