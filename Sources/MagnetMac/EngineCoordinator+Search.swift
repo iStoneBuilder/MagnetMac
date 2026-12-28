@@ -10,6 +10,8 @@ extension EngineCoordinator {
         hasSearched = false
         lastTranslatedQuery = nil
         resultNameTranslations = [:]
+        isTranslatingResults = false
+        translatedResultIds = []
     }
 
     /// 执行搜索；错误映射为中文文案存入 searchError
@@ -38,48 +40,31 @@ extension EngineCoordinator {
             searchResults = []
             hasSearched = true
             resultNameTranslations = [:]
+            isTranslatingResults = false
+            translatedResultIds = []
             searchError = error.localizedDescription
         }
     }
 
-    /// CJK 查询时把结果标题限并发（每批 5 个）翻译为中文，译完一条回填一条；
-    /// 首轮失败的条目间隔 1.5s 重试一轮（缓解免费端点瞬时限流导致的漏译）；
-    /// 已是中文的标题跳过；最终失败/与原文相同的保留原文，不影响结果展示
+    /// CJK 查询时把结果标题逐条翻译为中文（串行请求，避开免费端点并发限流）；
+    /// 翻译期间列表只展示已译条目（译好一条出现一条），最终未译的保留原文；
+    /// 已是中文的标题直接跳过
     func translateResultNames() {
-        let initial = searchResults
+        let pending = searchResults
             .prefix(30)
-            .filter { resultNameTranslations[$0.id] == nil && !SearchQueryHints.containsCJK($0.name) }
+            .filter { !SearchQueryHints.containsCJK($0.name) }
             .map { (id: $0.id, name: $0.name) }
-        guard !initial.isEmpty else { return }
+        guard !pending.isEmpty else { return }
+        translatedResultIds = []
+        isTranslatingResults = true
         Task {
-            var remaining = initial
-            for attempt in 0..<2 {
-                guard !remaining.isEmpty else { return }
-                if attempt > 0 {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+            for item in pending {
+                if let chinese = await QueryTranslator.toChinese(item.name) {
+                    resultNameTranslations[item.id] = chinese
                 }
-                var failed: [(String, String)] = []
-                var index = 0
-                while index < remaining.count {
-                    let batch = Array(remaining[index..<min(index + 5, remaining.count)])
-                    index += 5
-                    await withTaskGroup(of: (String, String, String?).self) { group in
-                        for item in batch {
-                            group.addTask {
-                                (item.id, item.name, await QueryTranslator.toChinese(item.name))
-                            }
-                        }
-                        for await (id, name, chinese) in group {
-                            if let chinese {
-                                resultNameTranslations[id] = chinese
-                            } else {
-                                failed.append((id, name))
-                            }
-                        }
-                    }
-                }
-                remaining = failed
+                translatedResultIds.insert(item.id)
             }
+            isTranslatingResults = false
         }
     }
 

@@ -139,6 +139,10 @@ final class EngineCoordinator {
     var lastTranslatedQuery: String? = nil
     /// 结果标题中文译文（key=结果 id）；仅 CJK 查询时异步回填
     var resultNameTranslations: [String: String] = [:]
+    /// 结果标题是否正在逐条翻译（期间列表只展示已译条目）
+    var isTranslatingResults = false
+    /// 已处理翻译的结果 id（译成功或最终保留原文都计入，用于进度与逐条展示）
+    var translatedResultIds: Set<String> = []
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
     // MARK: 内容面板（任务内文件列表）
