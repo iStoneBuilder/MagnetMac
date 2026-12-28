@@ -35,7 +35,7 @@ swift build -c "$CONFIG"
 # .build/out/Products/Release 等），统一用 find 定位
 find_binary() {
     local name="$1"
-    find "$ROOT/.build" -type f -name "$name" -perm +111 2>/dev/null | head -1
+    find "$ROOT/.build" -type f -name "$name" -perm +111 -print -quit 2>/dev/null
 }
 
 APP="$ROOT/build/MagnetMac.app"
@@ -73,8 +73,93 @@ if [[ -n "$SMOKE_BIN" ]]; then
     chmod +x "$ROOT/build/EngineSmoke"
 fi
 
-echo "==> ad-hoc 签名"
-codesign --force --sign - "$APP" 2>/dev/null || {
+# ── 引擎捆绑（MAS 沙盒要求子进程只能启动包内可执行文件；普通安装也零依赖）──
+echo "==> 捆绑 transmission 引擎到 Contents/Frameworks"
+ENGINE_DST="$APP/Contents/Frameworks"
+mkdir -p "$ENGINE_DST"
+TC_BIN="$(find -L "$(brew --prefix transmission-cli 2>/dev/null || echo /nonexistent)" -type f -name transmission-daemon -print -quit 2>/dev/null)"
+BUNDLED_ENGINE=0
+if [ -n "$TC_BIN" ]; then
+    cp "$TC_BIN" "$ENGINE_DST/transmission-daemon"
+    for lib in libevent-2.1.7.dylib libpsl.5.dylib libminiupnpc.21.dylib; do
+        lib_path="$(find -L /opt/homebrew/opt /usr/local/opt -type f -name "$lib" -print -quit 2>/dev/null)"
+        if [ -n "$lib_path" ]; then cp "$lib_path" "$ENGINE_DST/$lib"; fi
+    done
+    # daemon 的非系统动态库引用改写为 @loader_path（包内相对）
+    otool -L "$ENGINE_DST/transmission-daemon" | tail -n +2 | awk '{print $1}' \
+      | grep -vE "^(/usr/lib|/System)" | while read -r old; do
+        name="$(basename "$old")"
+        [ -f "$ENGINE_DST/$name" ] && install_name_tool -change "$old" "@loader_path/$name" "$ENGINE_DST/transmission-daemon"
+    done
+    for lib in "$ENGINE_DST"/*.dylib; do
+        install_name_tool -id "@loader_path/$(basename "$lib")" "$lib" 2>/dev/null || true
+    done
+    BUNDLED_ENGINE=1
+    xattr -cr "$ENGINE_DST" 2>/dev/null || true
+else
+    echo "    警告：未找到 transmission-daemon（Homebrew 未装？），跳过捆绑"
+fi
+
+# ── entitlements / 隐私清单（构建时生成，不入仓库）──
+echo "==> 生成 entitlements / PrivacyInfo"
+mkdir -p "$ROOT/build"
+cat > "$ROOT/build/entitlements-app.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.network.server</key>
+    <true/>
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+cat > "$ROOT/build/entitlements-daemon.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.inherit</key>
+    <true/>
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <key>com.apple.security.network.server</key>
+    <true/>
+    <key>com.apple.security.files.downloads.read-write</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+cat > "$APP/Contents/Resources/PrivacyInfo.xcprivacy" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array/>
+</dict>
+</plist>
+PLIST
+
+# ── 签名：先引擎（daemon 带 entitlements），后 app（带 App Sandbox）──
+if [ "$BUNDLED_ENGINE" = "1" ]; then
+    for lib in "$ENGINE_DST"/*.dylib; do
+        codesign --force --sign - "$lib"
+    done
+    codesign --force --sign - --entitlements "$ROOT/build/entitlements-daemon.plist" "$ENGINE_DST/transmission-daemon"
+fi
+codesign --force --sign - --entitlements "$ROOT/build/entitlements-app.plist" "$APP" 2>/dev/null || {
     echo "    codesign 失败，尝试 --deep"
     codesign --force --deep --sign - "$APP"
 }

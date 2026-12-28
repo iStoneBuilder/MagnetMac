@@ -50,7 +50,9 @@ macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的�
 - macOS 14+（开发验证于 macOS 27.3.1 / Apple Silicon）
 - Xcode 或 Command Line Tools（Swift 5.9+；**SwiftUI 宏需要完整 Xcode**，
   构建脚本会自动探测常见 Xcode 路径并用 `DEVELOPER_DIR` 指过去）
-- 引擎：`brew install transmission-cli`
+- 引擎：**内置于安装包**（transmission-daemon 随 .app 打包在
+  `Contents/Frameworks/`，含 libevent/libpsl/libminiupnpc，@loader_path 相对加载），
+  最终用户零依赖；构建机本地打包源为 Homebrew `transmission-cli`
 
 ## 构建与运行
 
@@ -73,9 +75,11 @@ open build/MagnetMac.app
   transmission 实例互不干扰）。
 - 默认下载目录为 `~/Downloads`。首次写入时 macOS 会弹出一次
   「MagnetMac 想要访问下载文件夹」授权（TCC），属正常现象。
-- 若提示找不到引擎：首次启动会弹出安装面板，一键通过 Homebrew
-  自动安装 `transmission-cli`（需联网）；也可手动 `brew install transmission-cli`，
-  或在设置 → 引擎 中手动指定 `transmission-daemon` 路径。
+- 若提示找不到引擎：引擎已内置，正常情况不会缺失；如确实缺失（旧包/异常）
+  会弹出安装面板一键 brew 安装，也可手动 `brew install transmission-cli`，
+  或在设置 → 引擎 中手动指定路径。
+- **App Sandbox**：应用已启用沙盒（MAS 要求）；配置目录映射到容器内，
+  下载目录经 `files.downloads` entitlement 写入 ~/Downloads。
 - 各设置页界面截图见 `docs/screenshots/`。
 
 ## 阶段二功能速览

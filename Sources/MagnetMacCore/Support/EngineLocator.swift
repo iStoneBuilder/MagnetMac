@@ -13,6 +13,15 @@ public enum EngineLocator {
     public static func findDaemon(customPath: String? = nil) -> (path: String?, searched: [String]) {
         var searched: [String] = []
 
+        // 0. 包内内置引擎（MAS 沙盒要求子进程只能启动包内可执行文件；
+        //    bundle 后普通安装也零依赖）
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Frameworks/transmission-daemon")
+        searched.append(bundled.path)
+        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+            return (bundled.path, searched)
+        }
+
         if let customPath, !customPath.isEmpty {
             searched.append(customPath)
             if FileManager.default.isExecutableFile(atPath: customPath) {
