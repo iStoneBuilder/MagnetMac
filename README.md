@@ -3,7 +3,7 @@
 macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的核心体验：
 下载管理库、实时进度、限速、队列基础能力。
 
-**当前版本**：0.1.1 · macOS 14+ · SwiftUI + transmission · [在线主页](https://istonbuilder.github.io/MagnetMac/)
+**当前版本**：0.1.2 · macOS 14+ · SwiftUI + transmission · [在线主页](https://istonbuilder.github.io/MagnetMac/)
 
 **架构**：纯 SwiftUI 界面 + [transmission](https://transmissionbt.com/) 引擎
 （Homebrew `transmission-cli`）。App 以受管子进程方式运行
