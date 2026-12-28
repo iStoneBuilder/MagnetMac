@@ -146,7 +146,7 @@ final class EngineCoordinator {
     /// 标题翻译持久缓存（key=原标题）：跨搜索复用，节省免费端点额度
     static let translationCacheKey = "MagnetMac.TitleTranslationCache"
     var titleTranslationCache: [String: String] = UserDefaults.standard
-        .dictionary(forKey: Self.translationCacheKey) as? [String: String] ?? [:]
+        .dictionary(forKey: EngineCoordinator.translationCacheKey) as? [String: String] ?? [:]
     let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
 
     // MARK: 内容面板（任务内文件列表）
