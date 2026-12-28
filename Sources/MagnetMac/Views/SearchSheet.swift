@@ -76,14 +76,6 @@ struct SearchSheet: View {
                         .padding(.bottom, 6)
                 }
             }
-            if !coordinator.resultNameTranslations.isEmpty {
-                Label("结果标题已译为中文，悬停标题可查看原文",
-                      systemImage: "text.badge.checkmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .padding(.bottom, 6)
-            }
             if !coordinator.isTranslatingResults {
                 let failedTitles = coordinator.searchResults.filter {
                     coordinator.translatedResultIds.contains($0.id)
@@ -186,19 +178,6 @@ struct SearchSheet: View {
                 ? coordinator.searchResults.filter { coordinator.translatedResultIds.contains($0.id) }
                 : coordinator.searchResults
             VStack(spacing: 0) {
-                if coordinator.isTranslatingResults {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("正在逐条翻译结果标题（\(coordinator.translatedResultIds.count)/\(coordinator.searchResults.count)）…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    Divider()
-                }
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(visible.enumerated()), id: \.element.id) { index, result in
