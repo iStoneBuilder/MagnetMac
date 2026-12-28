@@ -226,15 +226,6 @@ struct ContentView: View {
                 .help("打开默认下载文件夹")
 
                 Button {
-                    isSearchTab = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .buttonStyle(ToolbarPressStyle())
-                .accessibilityLabel("搜索")
-                .help("搜索种子 / 磁力资源（独立页签）")
-
-                Button {
                     showAddSheet = true
                 } label: {
                     Image(systemName: "plus")
