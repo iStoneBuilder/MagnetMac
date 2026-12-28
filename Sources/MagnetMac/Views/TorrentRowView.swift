@@ -4,6 +4,7 @@ import MagnetMacCore
 /// 下载任务行（统一模型）：名称、类型徽章、状态、进度、速度、大小、ETA
 /// BT 与直链混排同一列表，靠徽章/图标区分
 struct TorrentRowView: View {
+    @Environment(EngineCoordinator.self) private var coordinator
     let unified: UnifiedDownload
     /// 行内删除按钮回调（ContentView 负责确认弹窗）
     var onDelete: (() -> Void)? = nil
@@ -15,9 +16,11 @@ struct TorrentRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 KindBadge(label: unified.kindLabel)
-                Text(unified.name)
+                let translated = coordinator.titleTranslationCache[unified.name]
+                Text(translated ?? unified.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(translated != nil ? "原文：\(unified.name)" : unified.name)
                 Spacer(minLength: 8)
                 StatusBadge(display: unified.displayStatus)
                 if let onDelete {

@@ -85,6 +85,35 @@ extension EngineCoordinator {
     /// 添加搜索结果为磁力任务；返回是否成功（供面板「添加成功」提示用）
     @discardableResult
     func addSearchResult(_ result: TorrentSearchResult) async -> Bool {
-        await addMagnet(result.magnetLink) != nil
+        // 搜索结果已译的标题直接带入持久缓存，下载列表即时显示中文
+        if let chinese = resultNameTranslations[result.id] {
+            titleTranslationCache[result.name] = chinese
+            UserDefaults.standard.set(titleTranslationCache, forKey: EngineCoordinator.translationCacheKey)
+        }
+        return await addMagnet(result.magnetLink) != nil
+    }
+}
+
+// MARK: 下载列表标题翻译（与搜索共用持久缓存）
+
+extension EngineCoordinator {
+    /// 下载列表英文标题逐条翻译为中文（串行、每轮上限 50）；
+    /// 中文/已缓存标题跳过；后台静默执行，译完行内自动刷新
+    func translateTorrentNamesIfNeeded() {
+        guard !torrentNameTranslationInFlight else { return }
+        let names = Array(Set(unifiedTorrents.map(\.name)))
+            .filter { !SearchQueryHints.containsCJK($0) && titleTranslationCache[$0] == nil }
+            .prefix(50)
+        guard !names.isEmpty else { return }
+        torrentNameTranslationInFlight = true
+        Task {
+            for name in names {
+                if let chinese = await QueryTranslator.toChinese(name) {
+                    titleTranslationCache[name] = chinese
+                    UserDefaults.standard.set(titleTranslationCache, forKey: EngineCoordinator.translationCacheKey)
+                }
+            }
+            torrentNameTranslationInFlight = false
+        }
     }
 }

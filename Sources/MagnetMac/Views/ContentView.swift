@@ -85,6 +85,8 @@ struct ContentView: View {
             if let q = SearchSheetRequest.take() {
                 searchRequest = SearchRequest(initialQuery: q)
             }
+            // 下载列表标题翻译：进入主界面即触发一轮
+            coordinator.translateTorrentNamesIfNeeded()
             // 兜底：系统偶发恢复出超小窗口帧时，强制回默认尺寸并居中
             for attempt in 0..<6 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * Double(attempt)) {
@@ -94,6 +96,9 @@ struct ContentView: View {
                     }
                 }
             }
+        }
+        .onChange(of: coordinator.unifiedTorrents.count) { _, _ in
+            coordinator.translateTorrentNamesIfNeeded()
         }
         .sheet(item: $searchRequest) { request in
             SearchSheet(initialQuery: request.initialQuery)
