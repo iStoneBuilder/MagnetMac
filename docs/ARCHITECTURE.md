@@ -236,3 +236,19 @@ MVP 不做推送（transmission 无事件流），轮询足够且最稳。
 | 用户已运行自己的 transmission 实例 | 端口/配置冲突 | 独立配置目录 + 动态端口；不做「 Attach 已有实例」（MVP） |
 | RPC 无鉴权 | 本机其他进程可控制 daemon | 仅绑定回环 + 默认白名单；文档说明；后续可加 token 鉴权 |
 | 大种子预分配/磁盘空间 | 下载失败 | daemon 默认 preallocation；错误经 RPC result 透出到 UI |
+
+## 离线翻译运行时（v0.2.0）
+
+搜索标题/关键词翻译默认走**包内离线模型**，零在线请求：
+
+- **运行时**：llama.cpp 源码静态构建（`BUILD_SHARED_LIBS=OFF`、`LLAMA_CURL=OFF`、`GGML_METAL=ON`），
+  build.sh 缓存于 `Scripts/.llama-build` 并拷入 `.app/Contents/Resources/llama-server`
+- **模型**：Qwen2.5-0.5B-Instruct Q4_K_M GGUF（~469MB，hf-mirror 下载），缓存于 `build/translate/`，
+  重复构建不重下；`build/translate/` 与 llama.cpp 源码树均不入仓库
+- **沙盒要点**：llama-server 动态链接 brew openssl@4，App Sandbox 读不了包外路径→构建时把
+  `libssl/libcrypto.4.dylib` 一并拷入 Resources 并 `install_name_tool` 改写为 `@loader_path`、ad-hoc 签名；
+  子进程由 app 懒启动（localhost:48123 + Metal），app 退出自动 terminate
+- **翻译链路**（`TitleTranslator`）：Apple 端上 Translation 框架（macOS 26+，弱链保证旧系统可启动）
+  优先 → 本地离线模型 → 保留原文；译文持久缓存于 UserDefaults（`titleTranslationCache`），跨搜索复用
+- **展示策略**：搜索结果逐条翻译、译好一条入列一条（不先显英文再跳变）；下载列表后台批量翻译，
+  悬停看原文；MyMemory 等在线接口已按用户要求全部移除

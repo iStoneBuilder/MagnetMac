@@ -3,7 +3,7 @@
 macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的核心体验：
 下载管理库、实时进度、限速、队列基础能力。
 
-**当前版本**：0.1.2 · macOS 14+ · SwiftUI + transmission · [在线主页](https://istonbuilder.github.io/MagnetMac/)
+**当前版本**：0.2.0 · macOS 14+ · SwiftUI + transmission · [在线主页](https://istonbuilder.github.io/MagnetMac/)
 
 **架构**：纯 SwiftUI 界面 + [transmission](https://transmissionbt.com/) 引擎
 （Homebrew `transmission-cli`）。App 以受管子进程方式运行
@@ -26,6 +26,7 @@ macOS 原生 BitTorrent / 磁力链接下载客户端，对标 qBittorrent 的�
 - **做种管理**（阶段二）：做种率/做种时长实时展示；单任务做种率目标，达标自动停止做种
 - **定时调度**（阶段二）：引擎原生时间段限速（重启后仍生效）+ 应用级时间段自动暂停/恢复
 - **内置搜索**（阶段二）：The Pirate Bay 公共 API，结果一键添加磁力任务
+- **内置离线翻译**（v0.2.0）：包内捆绑 llama.cpp 运行时与 Qwen2.5 GGUF 模型（Metal 推理、零在线请求）；翻译链路：Apple 端上 Translation 优先 → 本地离线模型；中文搜索关键词与结果标题自动翻译，结果逐条回填
 - **菜单栏快捷面板**（阶段二）：全局速度、进行中任务、快速添加磁力、打开主窗口
 - **内容查看**：任务右键「查看文件…」打开文件面板（文件清单、大小、完成度、
   Finder 定位、打开保存目录）；工具栏「查看文件」始终可点，直接打开默认下载文件夹；
