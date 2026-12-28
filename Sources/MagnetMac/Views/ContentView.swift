@@ -179,8 +179,8 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            // 全部控件收进同一 HStack：按钮间距统一 4pt（系统默认工具栏间距的一半）
-            HStack(spacing: 4) {
+            // 全部控件收进同一 HStack：按钮间距统一 2pt，图标紧凑排列
+            HStack(spacing: 2) {
                 filterSegmentControl
 
                 Button {
@@ -382,9 +382,9 @@ struct ToolbarPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             // 统一工具栏按钮尺寸：所有按钮（含设置齿轮）占同样大小的方块；
-            // 方块收紧到 28pt，让图标间可见间距真正减半（两侧留白不再主导间距）
-            .frame(width: 28, height: 26)
-            .padding(.horizontal, 2)
+            // 24pt 窄方块 + 无内边距，图标间可见间距压到 ~10px
+            .frame(width: 24, height: 26)
+            .padding(.horizontal, 0)
             .padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: 6)

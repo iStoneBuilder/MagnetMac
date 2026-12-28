@@ -43,30 +43,42 @@ extension EngineCoordinator {
     }
 
     /// CJK 查询时把结果标题限并发（每批 5 个）翻译为中文，译完一条回填一条；
-    /// 失败/与原文相同的保留原文，不影响结果展示
+    /// 首轮失败的条目间隔 1.5s 重试一轮（缓解免费端点瞬时限流导致的漏译）；
+    /// 已是中文的标题跳过；最终失败/与原文相同的保留原文，不影响结果展示
     func translateResultNames() {
-        let pending = searchResults
+        let initial = searchResults
             .prefix(30)
-            .filter { resultNameTranslations[$0.id] == nil }
+            .filter { resultNameTranslations[$0.id] == nil && !SearchQueryHints.containsCJK($0.name) }
             .map { (id: $0.id, name: $0.name) }
-        guard !pending.isEmpty else { return }
+        guard !initial.isEmpty else { return }
         Task {
-            var index = 0
-            while index < pending.count {
-                let batch = Array(pending[index..<min(index + 5, pending.count)])
-                index += 5
-                await withTaskGroup(of: (String, String?).self) { group in
-                    for item in batch {
-                        group.addTask {
-                            (item.id, await QueryTranslator.toChinese(item.name))
+            var remaining = initial
+            for attempt in 0..<2 {
+                guard !remaining.isEmpty else { return }
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                }
+                var failed: [(String, String)] = []
+                var index = 0
+                while index < remaining.count {
+                    let batch = Array(remaining[index..<min(index + 5, remaining.count)])
+                    index += 5
+                    await withTaskGroup(of: (String, String, String?).self) { group in
+                        for item in batch {
+                            group.addTask {
+                                (item.id, item.name, await QueryTranslator.toChinese(item.name))
+                            }
                         }
-                    }
-                    for await (id, chinese) in group {
-                        if let chinese {
-                            resultNameTranslations[id] = chinese
+                        for await (id, name, chinese) in group {
+                            if let chinese {
+                                resultNameTranslations[id] = chinese
+                            } else {
+                                failed.append((id, name))
+                            }
                         }
                     }
                 }
+                remaining = failed
             }
         }
     }
