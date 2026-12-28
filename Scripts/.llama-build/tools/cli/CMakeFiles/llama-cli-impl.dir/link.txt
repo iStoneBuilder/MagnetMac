@@ -1,0 +1,2 @@
+/usr/bin/ar qc libllama-cli-impl.a "CMakeFiles/llama-cli-impl.dir/cli.cpp.o" "CMakeFiles/llama-cli-impl.dir/cli-client.cpp.o" "CMakeFiles/llama-cli-impl.dir/cli-context.cpp.o"
+/usr/bin/ranlib libllama-cli-impl.a

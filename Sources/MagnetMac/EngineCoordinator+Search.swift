@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Translation
 import MagnetMacCore
 
@@ -105,7 +106,11 @@ extension EngineCoordinator {
         let names = Array(Set(unifiedTorrents.map(\.name)))
             .filter { !SearchQueryHints.containsCJK($0) && titleTranslationCache[$0] == nil }
             .prefix(50)
-        guard !names.isEmpty else { return }
+        guard !names.isEmpty else {
+            LocalTranslator.log("no pending names")
+            return
+        }
+        LocalTranslator.log("pending \(names.count)")
         torrentNameTranslationInFlight = true
         Task {
             for name in names {
@@ -153,16 +158,136 @@ actor OnDeviceTranslator {
     }
 }
 
-/// 翻译后端：仅端上 Translation（免费、无额度、离线）；
-/// 按用户要求不再调用 MyMemory 在线接口；端上不可用/语言包未装时返回 nil 保留原文
+/// 翻译后端：Apple 端上 Translation 优先（macOS 26+），其次内置离线 llama-server 模型；
+/// 按用户要求不调用任何在线翻译接口；两者都不可用时返回 nil 保留原文
 enum TitleTranslator {
     static func toChinese(_ text: String) async -> String? {
-        guard #available(macOS 26.0, *) else { return nil }
-        return await OnDeviceTranslator.shared.translate(text, source: "en", target: "zh-Hans")
+        if #available(macOS 26.0, *) {
+            if let result = await OnDeviceTranslator.shared.translate(text, source: "en", target: "zh-Hans") {
+                return result
+            }
+        }
+        return await LocalTranslator.translate(text, toChinese: true)
     }
 
     static func toEnglish(_ text: String) async -> String? {
-        guard #available(macOS 26.0, *) else { return nil }
-        return await OnDeviceTranslator.shared.translate(text, source: "zh-Hans", target: "en")
+        if #available(macOS 26.0, *) {
+            if let result = await OnDeviceTranslator.shared.translate(text, source: "zh-Hans", target: "en") {
+                return result
+            }
+        }
+        return await LocalTranslator.translate(text, toChinese: false)
+    }
+}
+
+// MARK: 内置离线翻译（llama-server 本地推理）
+
+/// 包内离线翻译运行时：懒启动 localhost 的 llama-server 子进程（Metal 推理），
+/// 首次翻译请求时拉起、app 退出自动终止；全程零网络请求
+enum LocalTranslator {
+    private static let port = 48123
+    private static let promptEN2ZH = "你是翻译引擎。将用户给出的英文影视/资源标题翻译成简体中文。片名用通用译名，年份、分辨率、编码等标记保留原文，只输出译文，不要解释。"
+    private static let promptZH2EN = "你是翻译引擎。把用户给出的简体中文影视/资源关键词翻译成英文检索词，只输出结果。"
+    private static var process: Process?
+    private static var ready = false
+    private static var terminationObserved = false
+
+    private static var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
+
+    /// 调试日志走 stderr（无缓冲）；stdout 重定向到文件时是全缓冲的，看不见
+    static func log(_ message: String) {
+        FileHandle.standardError.write(Data("[LocalTranslator] \(message)\n".utf8))
+    }
+
+    private static func healthy() async -> Bool {
+        var request = URLRequest(url: serverURL.appendingPathComponent("health"))
+        request.timeoutInterval = 2
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 200
+    }
+
+    private static func ensureServer() async -> Bool {
+        if ready, await healthy() { return true }
+        guard let resource = Bundle.main.resourceURL else {
+            log("no resourceURL")
+            return false
+        }
+        let model = resource.appendingPathComponent("qwen.gguf")
+        let binary = resource.appendingPathComponent("llama-server")
+        guard FileManager.default.isExecutableFile(atPath: binary.path),
+              FileManager.default.fileExists(atPath: model.path) else {
+            log("missing binary or model in bundle")
+            return false
+        }
+        if !terminationObserved {
+            terminationObserved = true
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { _ in LocalTranslator.stop() }
+        }
+        let proc = Process()
+        proc.executableURL = binary
+        proc.arguments = ["-m", model.path, "--host", "127.0.0.1", "--port", "\(port)",
+                          "-ngl", "99", "-c", "512", "--no-webui"]
+        proc.standardOutput = FileHandle.nullDevice
+        // 子进程日志落盘到容器临时目录，便于事后查崩溃
+        let childLog = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("llama-server-child.log")
+        FileManager.default.createFile(atPath: childLog.path, contents: nil)
+        if let handle = try? FileHandle(forWritingTo: childLog) {
+            proc.standardError = handle
+        }
+        do {
+            try proc.run()
+            log("spawned")
+        } catch {
+            log("spawn failed: \(error)")
+            return false
+        }
+        process = proc
+        for _ in 0..<30 {
+            if await healthy() {
+                ready = true
+                log("healthy")
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        log("health timeout")
+        return false
+    }
+
+    /// 翻译单条（toChinese=true 英→中标题，false 中→英检索词）；失败返回 nil
+    static func translate(_ text: String, toChinese: Bool) async -> String? {
+        guard await ensureServer() else { return nil }
+        var request = URLRequest(url: serverURL.appendingPathComponent("v1/chat/completions"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 30
+        let body: [String: Any] = [
+            "messages": [
+                ["role": "system", "content": toChinese ? promptEN2ZH : promptZH2EN],
+                ["role": "user", "content": text],
+            ],
+            "max_tokens": 96,
+            "temperature": 0,
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = obj["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String else { return nil }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// app 退出时终止子进程
+    static func stop() {
+        process?.terminate()
+        process = nil
+        ready = false
     }
 }

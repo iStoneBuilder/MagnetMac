@@ -1,0 +1,2 @@
+/usr/bin/ar qc libvendor-wuffs.a "CMakeFiles/vendor-wuffs.dir/wuffs-image.c.o" "CMakeFiles/vendor-wuffs.dir/wuffs-v0.4-impl.c.o"
+/usr/bin/ranlib libvendor-wuffs.a

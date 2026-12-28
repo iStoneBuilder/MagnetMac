@@ -100,6 +100,56 @@ else
     echo "    警告：未找到 transmission-daemon（Homebrew 未装？），跳过捆绑"
 fi
 
+# ── 离线翻译运行时捆绑（幂等：缓存目录 build/translate 已备则跳过下载/构建）──
+# 模型 ~1GB 只下载一次进缓存；每次构建从缓存拷进 .app（APFS 克隆拷贝秒级）
+echo "==> 捆绑离线翻译运行时（llama-server + Qwen 模型）"
+TRANS_CACHE="$ROOT/build/translate"
+RES_DST="$APP/Contents/Resources"
+mkdir -p "$TRANS_CACHE" "$RES_DST"
+if [ ! -f "$TRANS_CACHE/qwen.gguf" ]; then
+    echo "    下载模型 qwen2.5-1.5b-instruct q4_k_m（~1GB，仅首次）…"
+    curl -sL --retry 2 -o "$TRANS_CACHE/qwen.gguf.part" \
+        "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    mv "$TRANS_CACHE/qwen.gguf.part" "$TRANS_CACHE/qwen.gguf"
+fi
+if [ ! -x "$TRANS_CACHE/llama-server" ]; then
+    LLAMA_SRC="$ROOT/Scripts/.llama-src"
+    LLAMA_BUILD="$ROOT/Scripts/.llama-build"
+    if [ ! -d "$LLAMA_SRC/.git" ]; then
+        git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_SRC"
+    fi
+    # DEVELOPER_DIR 路径含中文会让 CMake 编译器探测生成非法转义；llama.cpp 不需要完整 Xcode，单独 unset
+    env -u DEVELOPER_DIR cmake -S "$LLAMA_SRC" -B "$LLAMA_BUILD" -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DLLAMA_CURL=OFF \
+        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF > /dev/null
+    env -u DEVELOPER_DIR cmake --build "$LLAMA_BUILD" --target llama-server -j 8 > /dev/null
+    LLAMA_BIN="$(find "$LLAMA_BUILD" -type f -name llama-server -perm +111 -print -quit)"
+    cp "$LLAMA_BIN" "$TRANS_CACHE/llama-server"
+    chmod +x "$TRANS_CACHE/llama-server"
+fi
+cp -c "$TRANS_CACHE/qwen.gguf" "$RES_DST/qwen.gguf" 2>/dev/null || cp -f "$TRANS_CACHE/qwen.gguf" "$RES_DST/qwen.gguf"
+cp -c "$TRANS_CACHE/llama-server" "$RES_DST/llama-server" 2>/dev/null || cp -f "$TRANS_CACHE/llama-server" "$RES_DST/llama-server"
+# llama-server 动态链接 brew openssl@4；沙盒读不了包外路径 → dylib 一起捆绑并改写 @loader_path
+for lib in libssl.4.dylib libcrypto.4.dylib; do
+    lib_path="$(find -L /opt/homebrew/opt/openssl@4/lib -type f -name "$lib" -print -quit 2>/dev/null)"
+    if [ -n "$lib_path" ]; then cp "$lib_path" "$RES_DST/$lib"; fi
+done
+for target in "$RES_DST/llama-server" "$RES_DST/libssl.4.dylib" "$RES_DST/libcrypto.4.dylib"; do
+    [ -f "$target" ] || continue
+    otool -L "$target" | tail -n +2 | awk '{print $1}' | grep -E "^/opt/homebrew" | while read -r old; do
+        name="$(basename "$old")"
+        [ -f "$RES_DST/$name" ] && install_name_tool -change "$old" "@loader_path/$name" "$target"
+    done
+done
+for lib in "$RES_DST"/libssl.4.dylib "$RES_DST"/libcrypto.4.dylib; do
+    [ -f "$lib" ] && install_name_tool -id "@loader_path/$(basename "$lib")" "$lib" 2>/dev/null || true
+done
+codesign --force --sign - "$RES_DST/llama-server" 2>/dev/null || true
+for lib in "$RES_DST"/libssl.4.dylib "$RES_DST"/libcrypto.4.dylib; do
+    [ -f "$lib" ] && codesign --force --sign - "$lib" 2>/dev/null || true
+done
+xattr -cr "$RES_DST" 2>/dev/null || true
+
 # ── entitlements / 隐私清单（构建时生成，不入仓库）──
 echo "==> 生成 entitlements / PrivacyInfo"
 mkdir -p "$ROOT/build"
