@@ -1,4 +1,5 @@
 import Foundation
+import IOKit.pwr_mgt
 import Observation
 import AppKit
 import MagnetMacCore
@@ -304,6 +305,7 @@ final class EngineCoordinator {
         obj["port-forwarding"] = settings.connectionPortForwarding
         obj["peer6-enabled"] = settings.connectionPeer6Enabled
         obj["lsd-enabled"] = settings.connectionLsdEnabled
+        obj["cache-size-mb"] = 32
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]) else { return }
         try? data.write(to: file, options: .atomic)
     }
@@ -382,6 +384,13 @@ final class EngineCoordinator {
             }
         }
 
+        // 停滞检测 + 自动 re-announce（③⑥）；防睡眠断言（②）；限速下近完成优先（④）
+        await detectStalledAndReannounce()
+        updatePowerAssertion(torrents.contains { $0.status == .downloading })
+        if settings.speedLimitDownEnabled, tickCount % 200 == 0 {
+            await prioritizeNearDoneUnderLimit()
+        }
+
         // 刷新 daemon pid 快照 + 冲刷待处理 URL
         if case .running = state {
             quitGuard.update(pid: await engine.daemonPID() ?? 0)
@@ -392,6 +401,73 @@ final class EngineCoordinator {
     }
 
     // MARK: magnet: / .torrent 文件入口
+
+    /// 停滞任务 ID（下载中且 0 peer 且长时间无进度）
+    private(set) var stalledIDs: Set<Int> = []
+    private var stallProgress: [Int: (progress: Double, since: Date)] = [:]
+    private var reannounceLog: [Int: (count: Int, at: Date)] = [:]
+    private var powerAssertionID: IOPMAssertionID = 0
+
+    /// 下载中任务 0 peer 且 10 分钟无进度 → 标记停滞；自动 re-announce（每任务最多 2 次、间隔 ≥30 分钟）
+    private func detectStalledAndReannounce() async {
+        let now = Date()
+        var stalled: Set<Int> = []
+        for t in torrents where t.status == .downloading {
+            if let prev = stallProgress[t.id], abs(prev.progress - t.progress) > 0.0005 {
+                stallProgress[t.id] = (t.progress, now)
+            } else if stallProgress[t.id] == nil {
+                stallProgress[t.id] = (t.progress, now)
+            }
+            let since = stallProgress[t.id]?.since ?? now
+            if t.peersConnected == 0, now.timeIntervalSince(since) > 600 {
+                stalled.insert(t.id)
+                var log = reannounceLog[t.id] ?? (0, .distantPast)
+                if log.count < 2, now.timeIntervalSince(log.at) > 1800 {
+                    try? await engine.reannounceTorrent(id: t.id)
+                    reannounceLog[t.id] = (log.count + 1, now)
+                }
+            }
+        }
+        let downloadingIDs = Set(torrents.filter { $0.status == .downloading }.map(\.id))
+        stallProgress = stallProgress.filter { downloadingIDs.contains($0.key) }
+        stalledIDs = stalled
+    }
+
+    /// 有下载中任务时持有防睡眠断言（Mac 睡眠/Power Nap 一介入下载全停）
+    private func updatePowerAssertion(_ active: Bool) {
+        if active, powerAssertionID == 0 {
+            var id: IOPMAssertionID = 0
+            if IOPMAssertionCreateWithName("MagnetMacDownload" as CFString,
+                                           IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                           "MagnetMac is downloading torrents" as CFString,
+                                           &id) == kIOReturnSuccess {
+                powerAssertionID = id
+            }
+        } else if !active, powerAssertionID != 0 {
+            IOPMAssertionRelease(powerAssertionID)
+            powerAssertionID = 0
+        }
+    }
+
+    /// 限速开启时把近完成任务提到队首（带宽有限先做完能做完的）
+    private func prioritizeNearDoneUnderLimit() async {
+        let nearDone = torrents
+            .filter { $0.status == .downloading && $0.queuePosition > 0 }
+            .sorted { $0.progress > $1.progress }
+            .prefix(3)
+        for t in nearDone {
+            try? await engine.moveTorrent(id: t.id, direction: .top)
+        }
+    }
+
+    /// 诊断面板：网络会话信息
+    func networkInfo() async -> SessionNetworkInfo? { try? await engine.sessionNetworkInfo() }
+
+    /// 诊断面板：每任务 tracker 数
+    func trackerCounts() async -> [Int: Int] {
+        guard let lists = try? await engine.torrentTrackerLists() else { return [:] }
+        return lists.mapValues(\.count)
+    }
 
     /// SwiftUI onOpenURL 入口：app 未运行（启动参数）与已运行（转发）都走这里
     func handleIncomingURL(_ url: URL) {

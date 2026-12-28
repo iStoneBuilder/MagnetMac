@@ -42,6 +42,25 @@ public protocol TorrentEngine: Sendable {
     func sessionStats() async throws -> SessionStats
     /// 当前 daemon 子进程 pid（未运行时为 nil）
     func daemonPID() async -> Int32?
+
+    /// 立即重新 announce（停滞任务自救）
+    func reannounceTorrent(id: Int) async throws
+
+    /// 会话网络信息（诊断面板用）
+    func sessionNetworkInfo() async throws -> SessionNetworkInfo
+}
+
+/// 会话网络相关信息（诊断面板展示）
+public struct SessionNetworkInfo: Sendable, Equatable {
+    /// 端口转发配置开关（≠ 路由器真的映射成功）
+    public var portForwardingEnabled: Bool
+    /// 磁盘缓存 MB
+    public var cacheSizeMB: Int
+
+    public init(portForwardingEnabled: Bool = false, cacheSizeMB: Int = 0) {
+        self.portForwardingEnabled = portForwardingEnabled
+        self.cacheSizeMB = cacheSizeMB
+    }
 }
 
 extension TorrentEngine {
@@ -52,6 +71,14 @@ extension TorrentEngine {
 
     public func setTorrentTrackerList(id: Int, list: [String]) async throws {
         throw EngineError.engine("当前引擎不支持 tracker 写入")
+    }
+
+    public func reannounceTorrent(id: Int) async throws {
+        throw EngineError.engine("当前引擎不支持 reannounce")
+    }
+
+    public func sessionNetworkInfo() async throws -> SessionNetworkInfo {
+        throw EngineError.engine("当前引擎不支持网络信息查询")
     }
 }
 
@@ -377,6 +404,22 @@ public actor TransmissionEngine: TorrentEngine {
             "ids": [id],
             "trackerList": list.joined(separator: "\n"),
         ])
+    }
+
+    public func reannounceTorrent(id: Int) async throws {
+        let client = try requireRPC()
+        _ = try await client.call(method: "torrent-reannounce", arguments: ["ids": [id]])
+    }
+
+    public func sessionNetworkInfo() async throws -> SessionNetworkInfo {
+        let client = try requireRPC()
+        let response = try await client.call(method: "session-get", arguments: [
+            "fields": ["port-forwarding-enabled", "cache-size-mb"],
+        ])
+        return SessionNetworkInfo(
+            portForwardingEnabled: (response["port-forwarding-enabled"] as? NSNumber)?.boolValue ?? false,
+            cacheSizeMB: (response["cache-size-mb"] as? NSNumber)?.intValue ?? 0
+        )
     }
 
     // MARK: - 会话设置与统计

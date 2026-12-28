@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     /// 侧栏分类
     enum Pane: String, CaseIterable, Identifiable {
-        case general, downloads, limits, schedule, engine, connection
+        case general, downloads, limits, schedule, engine, connection, diagnostics
         var id: String { rawValue }
 
         var title: String {
@@ -26,6 +26,7 @@ struct SettingsView: View {
             case .schedule: return "调度"
             case .engine: return "引擎"
             case .connection: return "连接"
+            case .diagnostics: return "诊断"
             }
         }
 
@@ -37,6 +38,7 @@ struct SettingsView: View {
             case .schedule: return "clock"
             case .engine: return "cpu"
             case .connection: return "antenna.radiowaves.left.and.right"
+            case .diagnostics: return "stethoscope"
             }
         }
     }
@@ -69,6 +71,7 @@ struct SettingsView: View {
             case .schedule: SchedulePane(settings: settings, coordinator: coordinator)
             case .engine: EnginePane(coordinator: coordinator, settings: settings)
             case .connection: ConnectionPane(settings: settings)
+            case .diagnostics: DiagnosticsPane()
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -300,6 +303,62 @@ private struct ConnectionPane: View {
 
     private func reload() {
         Task { await coordinator.connectionSettingsDidChange() }
+    }
+}
+
+// MARK: - 诊断
+
+private struct DiagnosticsPane: View {
+    @Environment(EngineCoordinator.self) private var coordinator
+    @State private var info: SessionNetworkInfo?
+    @State private var trackerCounts: [Int: Int] = [:]
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("端口转发（配置）") {
+                    Text(info?.portForwardingEnabled == true ? "已开启" : "未开启")
+                }
+                LabeledContent("磁盘缓存") {
+                    Text("\(info?.cacheSizeMB ?? 0) MB")
+                }
+            } header: {
+                Text("引擎网络")
+            } footer: {
+                Text("端口转发开启 ≠ 路由器真映射成功：引擎日志里 Starting→Not forwarded 循环即路由器没回应 UPnP/NAT-PMP。")
+            }
+
+            Section("任务") {
+                if coordinator.torrents.isEmpty {
+                    Text("暂无任务")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(coordinator.torrents) { t in
+                    LabeledContent(t.name) {
+                        HStack(spacing: 10) {
+                            if coordinator.stalledIDs.contains(t.id) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                    .help("停滞：长时间 0 peer")
+                            }
+                            Text("peer \(t.peersConnected)")
+                            Text("tracker \(trackerCounts[t.id] ?? 0)")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.horizontal, 20)
+        .task {
+            while !Task.isCancelled {
+                info = await coordinator.networkInfo()
+                trackerCounts = await coordinator.trackerCounts()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
     }
 }
 

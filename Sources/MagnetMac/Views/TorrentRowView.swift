@@ -29,6 +29,12 @@ struct TorrentRowView: View {
                     .help(translated != nil ? "原文：\(unified.name)" : unified.name)
                 Spacer(minLength: 8)
                 StatusBadge(display: unified.displayStatus)
+                if case .bt(let torrent) = unified, coordinator.stalledIDs.contains(torrent.id) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .help("停滞：长时间无 peer，已尝试自动重新 announce")
+                }
                 if let onDelete {
                     Button(role: .destructive, action: onDelete) {
                         Image(systemName: "trash")

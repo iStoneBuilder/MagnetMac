@@ -118,4 +118,19 @@ final class DirectDownloadTests: XCTestCase {
         XCTAssertEqual(UnifiedDownload.direct(d).speedUp, 0)
         d.speedBytesPerSec = 0
     }
+
+    func testSegPlanChunks() {
+        let chunks = DirectSegPlan.chunks(total: 10, count: 3)
+        XCTAssertEqual(chunks.map(\.start), [0, 4, 8])
+        XCTAssertEqual(chunks.map(\.end), [3, 7, 9])
+        XCTAssertEqual(DirectSegPlan.chunks(total: 0, count: 6).count, 0)
+        XCTAssertEqual(DirectSegPlan.chunks(total: 5, count: 1).first?.start, 0)
+        XCTAssertEqual(DirectSegPlan.chunks(total: 5, count: 1).first?.end, 4)
+        // 无缝无叠：覆盖字节数恰为总大小
+        var covered: Int64 = 0
+        for c in DirectSegPlan.chunks(total: 1_000_003, count: 6) {
+            covered += c.end - c.start + 1
+        }
+        XCTAssertEqual(covered, 1_000_003)
+    }
 }
