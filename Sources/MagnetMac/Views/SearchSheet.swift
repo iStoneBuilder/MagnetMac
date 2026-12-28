@@ -2,12 +2,6 @@ import SwiftUI
 import AppKit
 import MagnetMacCore
 
-/// 搜索面板呈现请求（携带初始查询）
-struct SearchRequest: Identifiable {
-    let id = UUID()
-    let initialQuery: String
-}
-
 /// 启动钩子载体：--open-search 预填的查询（读取即清空）
 enum SearchSheetRequest {
     static var pendingQuery: String?
@@ -17,19 +11,31 @@ enum SearchSheetRequest {
     }
 }
 
-/// 内置搜索面板：查询 → 结果列表 → 一键添加磁力任务 / 复制磁力链接
+/// 内置搜索面板（独立页签形态，取代旧的模态弹出框）：查询 → 结果列表 → 一键添加磁力任务 / 复制磁力链接
+///
+/// 状态归属：搜索词/分类用 @AppStorage 持久化、结果与翻译状态在 coordinator，
+/// 因此切换页签不丢搜索上下文。
 ///
 /// 责任说明：本面板为通用多源搜索能力，检索结果由第三方公开索引提供；
 /// 资源的合法性与版权状态由使用者自行判断，本应用不针对、不推荐特定内容。
-struct SearchSheet: View {
+struct SearchPaneView: View {
     @Environment(EngineCoordinator.self) private var coordinator
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var category: SearchCategory = .all
-    /// 截图钩子预填的初始查询（经 onAppear 注入：@State 初值在 sheet 首次构建后不再更新）
-    let initialQuery: String
-    /// 「添加成功」toast（添加成功后短暂显示）
+    @AppStorage("searchQuery") private var query = ""
+    @AppStorage("searchCategoryRaw") private var categoryRaw = SearchCategory.allCases.first?.rawValue ?? 0
+    /// ⌘F 聚焦请求计数（每自增一次聚焦搜索框）
+    let focusRequestTick: Int
+    /// 添加成功后跳转回下载列表
+    var onJumpToDownloads: () -> Void = {}
+    /// 「添加成功」toast
     @State private var addedToast = false
+    @FocusState private var queryFocused: Bool
+
+    private var category: Binding<SearchCategory> {
+        Binding(
+            get: { SearchCategory(rawValue: categoryRaw) ?? .all },
+            set: { categoryRaw = $0.rawValue }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,8 +44,9 @@ struct SearchSheet: View {
                     .foregroundStyle(.secondary)
                 TextField("搜索种子 / 磁力资源（建议英文关键词）", text: $query)
                     .textFieldStyle(.roundedBorder)
+                    .focused($queryFocused)
                     .onSubmit(runSearch)
-                Picker("分类", selection: $category) {
+                Picker("分类", selection: category) {
                     ForEach(SearchCategory.allCases) { cat in
                         Text(cat.displayName).tag(cat)
                     }
@@ -103,31 +110,40 @@ struct SearchSheet: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                 Spacer()
-                Button("关闭") { dismiss() }
             }
             .padding()
         }
-        .frame(width: 680, height: 440)
         .overlay(alignment: .top) {
             if addedToast {
-                Label("添加成功，任务已加入下载列表", systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.green)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.green.opacity(0.5)))
-                    .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
-                    .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                HStack(spacing: 10) {
+                    Label("添加成功，任务已加入下载列表", systemImage: "checkmark.circle.fill")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.green)
+                    Button("去看") {
+                        addedToast = false
+                        onJumpToDownloads()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.green.opacity(0.5)))
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+                .padding(.top, 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .onAppear {
-            if !initialQuery.isEmpty && query.isEmpty {
-                query = initialQuery
+            if let q = SearchSheetRequest.take() {
+                query = q
+                coordinator.resetSearch()
             }
-            coordinator.resetSearch()
+            queryFocused = true
         }
+        .onChange(of: focusRequestTick) { _, _ in queryFocused = true }
+        .onExitCommand { queryFocused = false }
     }
 
     @ViewBuilder
@@ -220,9 +236,8 @@ struct SearchSheet: View {
                                     Task {
                                         if await coordinator.addSearchResult(result) {
                                             withAnimation(.easeOut(duration: 0.2)) { addedToast = true }
-                                            // 提示短暂可见后自动关闭搜索面板
-                                            try? await Task.sleep(nanoseconds: 1_000_000_000)
-                                            dismiss()
+                                            try? await Task.sleep(nanoseconds: 2_500_000_000)
+                                            addedToast = false
                                         }
                                     }
                                 }
@@ -239,6 +254,6 @@ struct SearchSheet: View {
     }
 
     private func runSearch() {
-        Task { await coordinator.performSearch(query, category: category.rawValue) }
+        Task { await coordinator.performSearch(query, category: category.wrappedValue.rawValue) }
     }
 }

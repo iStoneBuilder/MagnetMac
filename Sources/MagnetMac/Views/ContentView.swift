@@ -9,8 +9,10 @@ struct ContentView: View {
     @State private var showAddSheet = false
     @State private var showDeleteConfirm = false
     @State private var seedingTarget: TorrentItem?
-    /// 搜索面板呈现请求（item 模式：内容视图按呈现时刻的值一次性构建，避免旧值捕获）
-    @State private var searchRequest: SearchRequest?
+    /// 搜索独立页签（取代旧的模态弹出框；用户确认方案）
+    @AppStorage("isSearchTab") private var isSearchTab = false
+    /// ⌘F 聚焦请求计数（透传给搜索面板）
+    @State private var searchFocusTick = 0
     /// 列表筛选持久化（重启保持上次选择）
     @AppStorage("torrentListFilter") private var filterRaw: String = TorrentListFilter.active.rawValue
 
@@ -37,7 +39,13 @@ struct ContentView: View {
         VStack(spacing: 0) {
             EngineStatusBar()
 
-            List(selection: $selection) {
+            if isSearchTab {
+                SearchPaneView(
+                    focusRequestTick: searchFocusTick,
+                    onJumpToDownloads: { isSearchTab = false }
+                )
+            } else {
+                List(selection: $selection) {
                 ForEach(filteredUnified) { unified in
                     TorrentRowView(unified: unified) {
                         selection = [unified.id]
@@ -47,10 +55,10 @@ struct ContentView: View {
                         rowContextMenu(for: unified)
                     }
                 }
-            }
-            .listStyle(.inset)
-            .overlay {
-                if listFilter == .completed && filteredUnified.isEmpty {
+                }
+                .listStyle(.inset)
+                .overlay {
+                    if listFilter == .completed && filteredUnified.isEmpty {
                     // 「已完成」页无数据态：不展示添加任务入口
                     CompletedEmptyView()
                 } else if coordinator.torrents.isEmpty && coordinator.directTasks.isEmpty {
@@ -72,8 +80,21 @@ struct ContentView: View {
                     .padding(40)
                 }
             }
+            }
         }
         .toolbar { toolbarContent }
+        .background {
+            // ⌘F：搜索页签已开→聚焦搜索框；未开→切到搜索页
+            Button("") {
+                if isSearchTab {
+                    searchFocusTick += 1
+                } else {
+                    isSearchTab = true
+                }
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .hidden()
+        }
         .sheet(isPresented: $showAddSheet) {
             AddTorrentSheet()
         }
@@ -81,10 +102,9 @@ struct ContentView: View {
             SeedingSettingsSheet(torrent: torrent)
         }
         .onAppear {
-            // --open-search 截图钩子：启动即打开搜索面板并预填查询
-            if let q = SearchSheetRequest.take() {
-                searchRequest = SearchRequest(initialQuery: q)
-                coordinator.resetSearch()
+            // --open-search 截图钩子：启动即切到搜索页签并预填查询（面板 onAppear 取查询）
+            if SearchSheetRequest.pendingQuery != nil {
+                isSearchTab = true
             }
             // 下载列表标题翻译：进入主界面即触发一轮
             coordinator.translateTorrentNamesIfNeeded()
@@ -100,9 +120,6 @@ struct ContentView: View {
         }
         .onChange(of: coordinator.unifiedTorrents.count) { _, _ in
             coordinator.translateTorrentNamesIfNeeded()
-        }
-        .sheet(item: $searchRequest) { request in
-            SearchSheet(initialQuery: request.initialQuery)
         }
         .sheet(item: $contentTorrent) { torrent in
             TorrentContentSheet(torrent: torrent)
@@ -140,27 +157,36 @@ struct ContentView: View {
 
     // MARK: 工具栏
 
-    /// 自绘分段筛选控件：胶囊容器 + 选中指示器滑动切换
+    /// 自绘分段控件：下载中 / 已完成 / 搜索 三段 + 选中指示器滑动切换
     private var filterSegmentControl: some View {
-        let filters = TorrentListFilter.allCases
+        let titles = [TorrentListFilter.active.displayName, TorrentListFilter.completed.displayName, "搜索"]
         let segmentWidth: CGFloat = 76
         let spacing: CGFloat = 2
-        let selectedIndex = filters.firstIndex(of: listFilter) ?? 0
+        let selectedIndex = isSearchTab ? 2 : (listFilter == .completed ? 1 : 0)
 
         return ZStack(alignment: .leading) {
-            // 滑动指示器：单一强调色块垫在文字下层，切换时平滑划过两个分段之间
+            // 滑动指示器：单一强调色块垫在文字下层，切换时平滑划过分段之间
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color.accentColor)
                 .frame(width: segmentWidth)
                 .offset(x: CGFloat(selectedIndex) * (segmentWidth + spacing))
 
             HStack(spacing: spacing) {
-                ForEach(filters) { filter in
-                    let selected = listFilter == filter
+                ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                    let selected = selectedIndex == index
                     Button {
-                        filterRaw = filter.rawValue
+                        switch index {
+                        case 0:
+                            filterRaw = TorrentListFilter.active.rawValue
+                            isSearchTab = false
+                        case 1:
+                            filterRaw = TorrentListFilter.completed.rawValue
+                            isSearchTab = false
+                        default:
+                            isSearchTab = true
+                        }
                     } label: {
-                        Text(filter.displayName)
+                        Text(title)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selected ? Color.white : Color.secondary)
                             .frame(width: segmentWidth)
@@ -168,8 +194,8 @@ struct ContentView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(selected ? "当前查看：\(filter.displayName)" : "切换到\(filter.displayName)")
-                    .accessibilityLabel("按\(filter.displayName)筛选")
+                    .help(selected ? "当前查看：\(title)" : "切换到\(title)")
+                    .accessibilityLabel(title == "搜索" ? "切换到搜索" : "按\(title)筛选")
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
             }
@@ -179,13 +205,7 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.primary.opacity(0.08))
         )
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: filterRaw)
-    }
-
-    /// 打开搜索面板：先同步清空上一次搜索状态，避免面板首帧闪出旧结果
-    private func openSearch(initialQuery: String) {
-        coordinator.resetSearch()
-        searchRequest = SearchRequest(initialQuery: initialQuery)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: selectedIndex)
     }
 
     @ToolbarContentBuilder
@@ -206,14 +226,13 @@ struct ContentView: View {
                 .help("打开默认下载文件夹")
 
                 Button {
-                    openSearch(initialQuery: "")
+                    isSearchTab = true
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
                 .buttonStyle(ToolbarPressStyle())
                 .accessibilityLabel("搜索")
-                .help("搜索种子 / 磁力资源")
-                .keyboardShortcut("f", modifiers: .command)
+                .help("搜索种子 / 磁力资源（独立页签）")
 
                 Button {
                     showAddSheet = true
