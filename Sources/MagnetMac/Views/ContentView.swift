@@ -85,6 +85,15 @@ struct ContentView: View {
             if let q = SearchSheetRequest.take() {
                 searchRequest = SearchRequest(initialQuery: q)
             }
+            // 兜底：系统偶发恢复出超小窗口帧时，强制回默认尺寸并居中
+            for attempt in 0..<6 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * Double(attempt)) {
+                    for w in NSApp.windows where w.styleMask.contains(.titled) && w.styleMask.contains(.closable) && w.frame.width < 400 {
+                        w.setContentSize(NSSize(width: 880, height: 560))
+                        w.center()
+                    }
+                }
+            }
         }
         .sheet(item: $searchRequest) { request in
             SearchSheet(initialQuery: request.initialQuery)
@@ -125,17 +134,43 @@ struct ContentView: View {
 
     // MARK: 工具栏
 
+    /// 自绘分段筛选控件：胶囊容器 + 选中态强调色填充 + 切换动画
+    private var filterSegmentControl: some View {
+        HStack(spacing: 2) {
+            ForEach(TorrentListFilter.allCases) { filter in
+                let selected = listFilter == filter
+                Button {
+                    filterRaw = filter.rawValue
+                } label: {
+                    Text(filter.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(selected ? Color.white : Color.secondary)
+                        .frame(width: 76)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(selected ? Color.accentColor : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(selected ? "当前查看：\(filter.displayName)" : "切换到\(filter.displayName)")
+                .accessibilityLabel("按\(filter.displayName)筛选")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.primary.opacity(0.08))
+        )
+        .animation(.easeOut(duration: 0.15), value: filterRaw)
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Picker("筛选", selection: listFilterBinding) {
-                ForEach(TorrentListFilter.allCases) { filter in
-                    Text(filter.displayName).tag(filter)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 260)
-            .help("按状态筛选任务")
+            filterSegmentControl
 
             Button {
                 let dir = coordinator.settings.downloadDirectory
