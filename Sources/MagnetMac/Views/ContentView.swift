@@ -381,8 +381,9 @@ struct ContentView: View {
 struct ToolbarPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            // 统一工具栏按钮尺寸：所有按钮（含设置齿轮）占同样大小的方块
-            .frame(width: 36, height: 26)
+            // 统一工具栏按钮尺寸：所有按钮（含设置齿轮）占同样大小的方块；
+            // 方块收紧到 28pt，让图标间可见间距真正减半（两侧留白不再主导间距）
+            .frame(width: 28, height: 26)
             .padding(.horizontal, 2)
             .padding(.vertical, 3)
             .background(
