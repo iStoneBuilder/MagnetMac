@@ -97,10 +97,11 @@ public enum QueryTranslator {
         await translate(text, langpair: "en|zh-CN", urlSession: urlSession)
     }
 
-    /// MyMemory 通用翻译请求；失败/空结果/与原文相同返回 nil
+    /// MyMemory 通用翻译请求；失败/空结果/与原文相同返回 nil；
+    /// 每日额度耗尽时自动进入 24h 冷却期（冷却期内不再发请求）
     private static func translate(_ text: String, langpair: String, urlSession: URLSession) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty, !quotaExhausted else { return nil }
         guard var components = URLComponents(string: "https://api.mymemory.translated.net/get") else { return nil }
         components.queryItems = [
             URLQueryItem(name: "q", value: trimmed),
@@ -112,7 +113,29 @@ public enum QueryTranslator {
         request.setValue("MagnetMac/0.2", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await urlSession.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        if Self.isQuotaExhaustedResponse(data) {
+            markQuotaExhausted()
+            return nil
+        }
         return Self.parseTranslatedText(data, original: trimmed)
+    }
+
+    private static let quotaExpiryKey = "MagnetMac.MyMemoryQuotaExhaustedUntil"
+
+    /// 免费每日额度是否耗尽（UserDefaults 冷却时间戳；UI 可据此如实提示）
+    public static var quotaExhausted: Bool {
+        UserDefaults.standard.double(forKey: quotaExpiryKey) > Date().timeIntervalSince1970
+    }
+
+    /// MyMemory 额度耗尽时返回 200 + 警告文本，按特征串识别
+    private static func isQuotaExhaustedResponse(_ data: Data) -> Bool {
+        guard let body = String(data: data, encoding: .utf8) else { return false }
+        return body.contains("USED ALL AVAILABLE FREE TRANSLATIONS")
+    }
+
+    private static func markQuotaExhausted() {
+        UserDefaults.standard.set(Date().addingTimeInterval(24 * 3600).timeIntervalSince1970,
+                                  forKey: quotaExpiryKey)
     }
 
     /// 解析 MyMemory JSON（纯函数，便于测试）；空结果/与原查询相同视为失败

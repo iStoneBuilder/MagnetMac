@@ -61,7 +61,9 @@ struct SearchSheet: View {
                         .padding(.horizontal)
                         .padding(.bottom, 6)
                 } else if coordinator.hasSearched {
-                    Label("翻译服务不可用，本次按原中文关键词检索，命中率可能有限；建议改用英文关键词（如影片英文片名）。",
+                    Label(QueryTranslator.quotaExhausted
+                          ? "今日免费翻译额度已用完（约 24 小时后恢复），本次按原中文关键词检索；在系统设置下载端上翻译语言包可永久免费翻译"
+                          : "翻译服务不可用，本次按原中文关键词检索，命中率可能有限；建议改用英文关键词（如影片英文片名）。",
                           systemImage: "info.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
