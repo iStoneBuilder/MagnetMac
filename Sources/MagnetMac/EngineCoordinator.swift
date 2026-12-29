@@ -150,7 +150,11 @@ final class EngineCoordinator {
         .dictionary(forKey: EngineCoordinator.translationCacheKey) as? [String: String] ?? [:]
     /// 是否有一轮下载列表标题翻译正在进行（避免重复触发）
     var torrentNameTranslationInFlight = false
-    let searchProvider: TorrentSearchProvider = PirateBaySearchProvider()
+    /// 当前搜索源：按持久化 searchSourceId 从注册表取；取不到回退默认源
+    var searchProvider: TorrentSearchProvider {
+        let id = UserDefaults.standard.string(forKey: "searchSourceId") ?? SearchProviderRegistry.defaultId
+        return SearchProviderRegistry.provider(id: id) ?? SearchProviderRegistry.all[0]
+    }
 
     // MARK: 内容面板（任务内文件列表）
 

@@ -247,3 +247,60 @@ final class SeedPolicyTests: XCTestCase {
         XCTAssertEqual(SeedPolicy.noSeedLimit, 0)
     }
 }
+
+final class NyaaSearchProviderTests: XCTestCase {
+    /// 真实 nyaa RSS 形状（enclosure 带 magnet、nyaa: 命名空间字段）
+    func testParseResultsFromRealShapeFixture() throws {
+        let fixture = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <rss version="2.0" xmlns:nyaa="https://nyaa.si/xmlns/nyaa">
+        <channel>
+        <item>
+        <title>[Nyaa] Ubuntu 22.04 ISO</title>
+        <guid isPermaLink="false">[Nyaa] 12345</guid>
+        <enclosure url="magnet:?xt=urn:btih:2c6b6858d61da9543d4231a71db4b1c9264b0685&amp;dn=Ubuntu" length="1" type="application/x-bittorrent"/>
+        <nyaa:seeders>34</nyaa:seeders>
+        <nyaa:leechers>11</nyaa:leechers>
+        <nyaa:infoHash>2C6B6858D61DA9543D4231A71DB4B1C9264B0685</nyaa:infoHash>
+        <nyaa:fileSize>3654957056</nyaa:fileSize>
+        </item>
+        </channel>
+        </rss>
+        """.data(using: .utf8)!
+
+        let results = try NyaaSearchProvider.parseResults(fixture, sourceName: "Nyaa")
+        XCTAssertEqual(results.count, 1)
+        let r = results[0]
+        XCTAssertEqual(r.infoHash, "2c6b6858d61da9543d4231a71db4b1c9264b0685")
+        XCTAssertEqual(r.seeders, 34)
+        XCTAssertEqual(r.leechers, 11)
+        XCTAssertEqual(r.sizeBytes, 3654957056)
+        XCTAssertEqual(r.sourceName, "Nyaa")
+        XCTAssertTrue(r.magnetLink.contains("2c6b6858d61da9543d4231a71db4b1c9264b0685"))
+    }
+
+    func testInfoHashFromMagnet() {
+        XCTAssertEqual(
+            NyaaRSSParser.infoHash(fromMagnet: "magnet:?xt=urn:btih:2C6B6858D61DA9543D4231A71DB4B1C9264B0685&dn=x"),
+            "2c6b6858d61da9543d4231a71db4b1c9264b0685"
+        )
+        XCTAssertNil(NyaaRSSParser.infoHash(fromMagnet: "magnet:?xt=urn:btih:short"))
+    }
+
+    func testParseBadXmlThrows() {
+        XCTAssertThrowsError(
+            try NyaaSearchProvider.parseResults(Data("not xml <<<".utf8), sourceName: "T")
+        )
+    }
+}
+
+final class SearchProviderRegistryTests: XCTestCase {
+    func testRegistryContainsConfirmedSources() {
+        let ids = SearchProviderRegistry.all.map(\.id)
+        XCTAssertEqual(ids, ["apibay", "apibay-mirror", "nyaa"])
+        XCTAssertEqual(SearchProviderRegistry.provider(id: "apibay")?.name, "The Pirate Bay")
+        XCTAssertEqual(SearchProviderRegistry.provider(id: "apibay-mirror")?.name, "TPB 镜像")
+        XCTAssertNil(SearchProviderRegistry.provider(id: "nope"))
+        XCTAssertNotNil(SearchProviderRegistry.provider(id: SearchProviderRegistry.defaultId))
+    }
+}
