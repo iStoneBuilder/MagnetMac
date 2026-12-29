@@ -154,8 +154,6 @@ public enum QueryTranslator {
 
 /// 搜索引擎协议：UI 只依赖协议，provider 可替换/扩展
 public protocol TorrentSearchProvider: Sendable {
-    /// 源唯一 id（切换器与持久化用）
-    var id: String { get }
     var name: String { get }
     func search(query: String, category: Int) async throws -> [TorrentSearchResult]
 }
@@ -183,8 +181,7 @@ public enum SearchError: LocalizedError, Sendable, Equatable {
 /// 接口：GET https://apibay.org/q.php?q=<query>&cat=0
 /// 返回 JSON 数组；无结果时返回单条 info_hash 为全 0 的占位记录（需过滤）。
 public struct PirateBaySearchProvider: TorrentSearchProvider {
-    public let id: String
-    public let name: String
+    public let name = "The Pirate Bay"
 
     /// 默认附加 tracker：搜索结果只生成磁力链（无种子文件内置 tracker），
     /// 附加公共 tracker 提升连通性；DHT/PEX 仍作为兜底
@@ -202,14 +199,7 @@ public struct PirateBaySearchProvider: TorrentSearchProvider {
     private let endpoint: URL
     private let urlSession: URLSession
 
-    public init(
-        id: String = "apibay",
-        name: String = "The Pirate Bay",
-        endpoint: URL = URL(string: "https://apibay.org/q.php")!,
-        urlSession: URLSession = .shared
-    ) {
-        self.id = id
-        self.name = name
+    public init(endpoint: URL = URL(string: "https://apibay.org/q.php")!, urlSession: URLSession = .shared) {
         self.endpoint = endpoint
         self.urlSession = urlSession
     }
@@ -289,150 +279,5 @@ public struct PirateBaySearchProvider: TorrentSearchProvider {
             link += "&tr=\(encodedTracker)"
         }
         return link
-    }
-}
-
-/// Nyaa（nyaa.si）公共 RSS 适配器：动漫/ACG 等内容的独立源。
-/// 接口：GET https://nyaa.si/?page=rss&q=<query>；返回 RSS XML，
-/// 每条 item 带 magnet（enclosure url）与 nyaa:seeders/leechers/infoHash/fileSize。
-public struct NyaaSearchProvider: TorrentSearchProvider {
-    public let id = "nyaa"
-    public let name = "Nyaa"
-
-    private let endpoint: URL
-    private let urlSession: URLSession
-
-    public init(endpoint: URL = URL(string: "https://nyaa.si/?page=rss")!, urlSession: URLSession = .shared) {
-        self.endpoint = endpoint
-        self.urlSession = urlSession
-    }
-
-    public func search(query: String, category: Int) async throws -> [TorrentSearchResult] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw SearchError.invalidQuery }
-        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
-            throw SearchError.badResponse
-        }
-        components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
-        guard let url = components.url else { throw SearchError.badResponse }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        request.setValue("MagnetMac/0.3", forHTTPHeaderField: "User-Agent")
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await urlSession.data(for: request)
-        } catch {
-            throw SearchError.network(error.localizedDescription)
-        }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw SearchError.badResponse
-        }
-        return try Self.parseResults(data, sourceName: name)
-    }
-
-    /// 解析 Nyaa RSS（纯函数，便于测试）；按 local-name 防御性取字段
-    public static func parseResults(_ data: Data, sourceName: String) throws -> [TorrentSearchResult] {
-        let parser = NyaaRSSParser()
-        guard parser.parse(data) else { throw SearchError.badResponse }
-        var results: [TorrentSearchResult] = []
-        for item in parser.items {
-            let hash = NyaaRSSParser.infoHash(fromMagnet: item.magnet) ?? item.infoHash?.lowercased()
-            guard let hash, hash.count == 40, hash.allSatisfy({ $0.isHexDigit }) else { continue }
-            let magnet = item.magnet.isEmpty
-                ? PirateBaySearchProvider.makeMagnetLink(infoHash: hash, name: item.title)
-                : item.magnet
-            results.append(TorrentSearchResult(
-                id: item.guid.isEmpty ? hash : item.guid,
-                name: item.title.isEmpty ? "(未命名)" : item.title,
-                infoHash: hash,
-                sizeBytes: item.size,
-                seeders: item.seeders,
-                leechers: item.leechers,
-                magnetLink: magnet,
-                sourceName: sourceName
-            ))
-        }
-        return results
-    }
-}
-
-/// Nyaa RSS 解析 delegate：收集每个 <item> 的字段（按 local-name，忽略命名空间前缀）
-final class NyaaRSSParser: NSObject, XMLParserDelegate {
-    struct Item {
-        var title = ""
-        var guid = ""
-        var magnet = ""
-        var infoHash: String?
-        var seeders = 0
-        var leechers = 0
-        var size = 0
-    }
-
-    private(set) var items: [Item] = []
-    private var current: Item?
-    private var currentElement = ""
-    private var inItem = false
-
-    func parse(_ data: Data) -> Bool {
-        let parser = XMLParser(data: data)
-        parser.delegate = self
-        return parser.parse()
-    }
-
-    private static func localName(_ elementName: String, _ qName: String?) -> String {
-        (qName ?? elementName).split(separator: ":").last.map(String.init) ?? elementName
-    }
-
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes: [String: String] = [:]) {
-        let local = Self.localName(elementName, qName)
-        currentElement = local
-        if local == "item" { inItem = true; current = Item() }
-        if inItem, local == "enclosure", let url = attributes["url"] { current?.magnet = url }
-    }
-
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard inItem, current != nil else { return }
-        let text = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        switch currentElement {
-        case "title": current?.title += text
-        case "guid": current?.guid += text
-        case "infoHash": current?.infoHash = text
-        case "seeders": current?.seeders = Int(text) ?? 0
-        case "leechers": current?.leechers = Int(text) ?? 0
-        case "fileSize", "size": current?.size = Int(text) ?? 0
-        default: break
-        }
-    }
-
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if Self.localName(elementName, qName) == "item", let cur = current {
-            items.append(cur)
-            current = nil
-            inItem = false
-        }
-        currentElement = ""
-    }
-
-    /// 从磁力链接提取 40 位 info-hash（小写）；取不到返回 nil
-    static func infoHash(fromMagnet magnet: String) -> String? {
-        guard let range = magnet.range(of: "btih:") else { return nil }
-        let hex = magnet[range.upperBound...].prefix(while: { $0.isHexDigit })
-        return hex.count == 40 ? String(hex).lowercased() : nil
-    }
-}
-
-/// 搜索源注册表：切换器与协调器共用；新增源 = 加一个实例
-public enum SearchProviderRegistry {
-    public static let all: [TorrentSearchProvider] = [
-        PirateBaySearchProvider(),
-        NyaaSearchProvider(),
-    ]
-
-    public static let defaultId = "apibay"
-
-    public static func provider(id: String) -> TorrentSearchProvider? {
-        all.first { $0.id == id }
     }
 }

@@ -22,7 +22,6 @@ struct SearchPaneView: View {
     @Environment(EngineCoordinator.self) private var coordinator
     @AppStorage("searchQuery") private var query = ""
     @AppStorage("searchCategoryRaw") private var categoryRaw = SearchCategory.allCases.first?.rawValue ?? 0
-    @AppStorage("searchSourceId") private var sourceId = SearchProviderRegistry.defaultId
     /// ⌘F 聚焦请求计数（每自增一次聚焦搜索框）
     let focusRequestTick: Int
     /// 添加成功后跳转回下载列表
@@ -54,13 +53,6 @@ struct SearchPaneView: View {
                 }
                 .pickerStyle(.menu)
                 .frame(width: 110)
-                Picker("源", selection: $sourceId) {
-                    ForEach(SearchProviderRegistry.all, id: \.id) { provider in
-                        Text(provider.name).tag(provider.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(width: 140)
                 Button("搜索") { runSearch() }
                     .disabled(coordinator.isSearching
                               || query.trimmingCharacters(in: .whitespaces).isEmpty)
