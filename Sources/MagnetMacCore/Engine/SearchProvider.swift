@@ -427,11 +427,6 @@ final class NyaaRSSParser: NSObject, XMLParserDelegate {
 public enum SearchProviderRegistry {
     public static let all: [TorrentSearchProvider] = [
         PirateBaySearchProvider(),
-        PirateBaySearchProvider(
-            id: "apibay-mirror",
-            name: "TPB 镜像",
-            endpoint: URL(string: "https://apibay.xyz/q.php")!
-        ),
         NyaaSearchProvider(),
     ]
 

@@ -297,9 +297,9 @@ final class NyaaSearchProviderTests: XCTestCase {
 final class SearchProviderRegistryTests: XCTestCase {
     func testRegistryContainsConfirmedSources() {
         let ids = SearchProviderRegistry.all.map(\.id)
-        XCTAssertEqual(ids, ["apibay", "apibay-mirror", "nyaa"])
+        XCTAssertEqual(ids, ["apibay", "nyaa"])
         XCTAssertEqual(SearchProviderRegistry.provider(id: "apibay")?.name, "The Pirate Bay")
-        XCTAssertEqual(SearchProviderRegistry.provider(id: "apibay-mirror")?.name, "TPB 镜像")
+        XCTAssertNil(SearchProviderRegistry.provider(id: "apibay-mirror"))
         XCTAssertNil(SearchProviderRegistry.provider(id: "nope"))
         XCTAssertNotNil(SearchProviderRegistry.provider(id: SearchProviderRegistry.defaultId))
     }
